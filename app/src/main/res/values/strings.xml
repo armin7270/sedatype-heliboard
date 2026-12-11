@@ -11,7 +11,7 @@
     <!-- Name of Android spell checker service. The app name should not be translated. -->
     <string name="spell_checker_service_name">HeliBoard Spell Checker</string>
     <!-- Title for IME settings screen. The app name should not be translated. -->
-    <string name="ime_settings">HeliBoard Settings</string>
+    <string name="ime_settings">SedaType Settings</string>
     <!-- Title for the spell checking service settings screen. The app name should not be translated. -->
     <string name="android_spell_checker_settings">HeliBoard Spell Checker Settings</string>
     <!-- Option to provide vibrate/haptic feedback on keypress -->
@@ -1322,4 +1322,19 @@ New dictionary:
     <string name="gesture_data_swipe_o_scope">Tool for visualizing gesture data: &lt;a href=%s&gt;Swipe-O-Scope&lt;/a&gt;</string>
 
     <!-- new strings should go above the section for gesture data gathering -->
+
+    <!-- SedaType control center -->
+    <string name="sedatype_control_center">SedaType Control Center</string>
+    <string name="sedatype_control_center_desc">Voice, digits, dictionary and brand — all in one place</string>
+    <string name="sedatype_cc_voice">Voice typing</string>
+    <string name="sedatype_cc_voice_status">Persian voice layer</string>
+    <string name="sedatype_cc_voice_status_desc">Coming in stage 3: tinyasr live + Shenava final pass, Persian-only</string>
+    <string name="sedatype_cc_typing">Typing</string>
+    <string name="sedatype_cc_latin_digits">Digits always Latin (123)</string>
+    <string name="sedatype_cc_latin_digits_desc">Number row and symbol panel always show and type Latin digits</string>
+    <string name="sedatype_cc_fa_dict">Persian dictionary bundled</string>
+    <string name="sedatype_cc_fa_dict_desc">Suggestions and autocorrect work offline, no download needed</string>
+    <string name="sedatype_cc_brand">Brand</string>
+    <string name="sedatype_cc_brand_name">TipsTopNetwork</string>
+    <string name="sedatype_cc_brand_desc">Based on HeliBoard (GPL-3.0), 100% FOSS keyboard based on AOSP</string>
 </resources>
