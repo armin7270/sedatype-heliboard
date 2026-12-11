@@ -25,6 +25,7 @@ import helium314.keyboard.settings.screens.DebugScreen
 import helium314.keyboard.settings.screens.DictionaryScreen
 import helium314.keyboard.settings.screens.GestureTypingScreen
 import helium314.keyboard.settings.screens.LanguageScreen
+import helium314.keyboard.settings.screens.LiveLogScreen
 import helium314.keyboard.settings.screens.MainSettingsScreen
 import helium314.keyboard.settings.screens.PersonalDictionariesScreen
 import helium314.keyboard.settings.screens.PersonalDictionaryScreen
@@ -80,11 +81,18 @@ fun SettingsNavHost(
                 onClickLayouts = { navController.navigate(SettingsDestination.Layouts) },
                 onClickDictionaries = { navController.navigate(SettingsDestination.Dictionaries) },
                 onClickControlCenter = { navController.navigate(SettingsDestination.ControlCenter) },
+                onClickLiveLog = { navController.navigate(SettingsDestination.LiveLog) },
                 onClickBack = ::goBack,
             )
         }
         composable(SettingsDestination.ControlCenter) {
-            ControlCenterScreen(onClickBack = ::goBack)
+            ControlCenterScreen(
+                onClickBack = ::goBack,
+                onClickLiveLog = { navController.navigate(SettingsDestination.LiveLog) }
+            )
+        }
+        composable(SettingsDestination.LiveLog) {
+            LiveLogScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.About) {
             AboutScreen(onClickBack = ::goBack)
@@ -153,6 +161,7 @@ object SettingsDestination {
     const val Settings = "settings"
     const val About = "about"
     const val ControlCenter = "control_center"
+    const val LiveLog = "live_log"
     const val TextCorrection = "text_correction"
     const val Preferences = "preferences"
     const val Toolbar = "toolbar"

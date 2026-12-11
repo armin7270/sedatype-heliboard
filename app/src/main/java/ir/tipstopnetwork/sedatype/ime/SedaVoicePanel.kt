@@ -55,6 +55,7 @@ object SedaVoicePanel {
 
     fun show(ime: LatinIME) {
         if (panel != null) return
+        ErrLog.log(ime, "voice", "voice panel opened (mic key)")
         val decor = ime.window?.window?.decorView as? ViewGroup ?: return
         val ctx = ime
         val dark = (ctx.resources.configuration.uiMode and

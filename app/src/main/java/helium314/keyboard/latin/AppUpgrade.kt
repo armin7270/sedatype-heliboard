@@ -716,6 +716,33 @@ private object AppUpgrade {
                 }
             }
         }
+        if (oldVersion < 3) {
+            // SedaType 0.2.1 hotfix (Armin device test 2026-12-11):
+            // 1) mic was hidden (shortcut-IME condition) and unpinned ->
+            //    force VOICE enabled in toolbar + pinned top bar.
+            // 2) typing felt broken: autocorrect with the experimental fa
+            //    dictionary mangled healthy words, and the suggestion
+            //    strip had been switched off instead. Autocorrect OFF,
+            //    suggestions ON, double-space period OFF. User can change
+            //    all of these in «مرکز کنترل صدای من» afterwards.
+            fun forceVoice(pref: String, default: String) {
+                val entries = prefs.getString(pref, default)!!
+                    .split(Separators.ENTRY).filter { it.isNotBlank() }.toMutableList()
+                entries.removeAll { it.startsWith(ToolbarKey.VOICE.name + Separators.KV) }
+                entries.add(0, ToolbarKey.VOICE.name + Separators.KV + "true")
+                prefs.edit { putString(pref, entries.joinToString(Separators.ENTRY)) }
+            }
+            forceVoice(Settings.PREF_TOOLBAR_KEYS,
+                helium314.keyboard.latin.utils.defaultToolbarPref)
+            forceVoice(Settings.PREF_PINNED_TOOLBAR_KEYS, defaultPinnedToolbarPref)
+            prefs.edit {
+                putBoolean(Settings.PREF_AUTO_CORRECTION, false)
+                putBoolean(Settings.PREF_SHOW_SUGGESTIONS, true)
+                putBoolean(Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD, false)
+            }
+            ir.tipstopnetwork.sedatype.speech.ErrLog.log(context, "upgrade",
+                "0.2.1 migration: mic pinned+enabled, autocorrect=off, suggestions=on, doubleSpacePeriod=off")
+        }
         upgradeToolbarPrefs(prefs)
         LayoutUtilsCustom.onLayoutFileChanged() // just to be sure
         prefs.edit { putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE) }

@@ -79,6 +79,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ControlCenterScreen(
     onClickBack: () -> Unit,
+    onClickLiveLog: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -169,7 +170,7 @@ fun ControlCenterScreen(
                     }
                 }
 
-                PreferenceCategory(title = "تایپ صوتی فارسی")
+                PreferenceCategory(title = "🎤 صدا و دیکته")
                 Preference(
                     name = "سطح تصحیح دیکته",
                     description = "خاموش = هیچ مسیری متن را دست نمی‌زند (فقط قفل فارسی). " +
@@ -185,6 +186,7 @@ fun ControlCenterScreen(
                             onClick = {
                                 correction = level
                                 KbSettings.setCorrectionLevel(ctx, level)
+                                ErrLog.log(ctx, "settings", "correctionLevel=${level.id}")
                             },
                             shape = SegmentedButtonDefaults.itemShape(
                                 index, CorrectionLevel.entries.size
@@ -203,6 +205,7 @@ fun ControlCenterScreen(
                         KbSettings.setWhisperSetting(
                             ctx, if (on) WhisperSetting.ON else WhisperSetting.OFF
                         )
+                        ErrLog.log(ctx, "settings", "whisper=$on")
                     }
                 )
                 Preference(
@@ -212,7 +215,7 @@ fun ControlCenterScreen(
                     onClick = { if (!micGranted) micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                 )
 
-                PreferenceCategory(title = "مدل‌های صدا (دانلود یک‌باره، بعد آفلاین)")
+                PreferenceCategory(title = "🧠 مدل‌ها و لاگ")
                 Preference(
                     name = "tinyasr — پیش‌نویس زنده فارسی",
                     description = if (tinyReady) "دانلود شده ✅ (حدود 32 مگابایت)"
@@ -277,7 +280,7 @@ fun ControlCenterScreen(
                         style = MaterialTheme.typography.bodyMedium)
                 }
 
-                PreferenceCategory(title = "تایپ و صفحه‌کلید")
+                PreferenceCategory(title = "⌨️ تایپ و تصحیح")
                 SwitchPreference(
                     name = "حذف کلمه‌ای با ⌫",
                     key = "sedatype_word_delete_ui",
@@ -286,6 +289,7 @@ fun ControlCenterScreen(
                     onCheckedChange = { on ->
                         wordDelete = on
                         KbSettings.setWordDeleteEnabled(ctx, on)
+                        ErrLog.log(ctx, "settings", "wordDelete=$on")
                     }
                 )
                 SwitchPreference(
@@ -293,17 +297,25 @@ fun ControlCenterScreen(
                     key = Settings.PREF_ENABLE_CLIPBOARD_HISTORY,
                     default = Defaults.PREF_ENABLE_CLIPBOARD_HISTORY,
                     description = "مثل Gboard؛ فقط روی دستگاه، کلیپ حساس (رمز) ذخیره نمی‌شود",
-                    onCheckedChange = { on -> KbSettings.setClipboardHistoryEnabled(ctx, on) }
+                    onCheckedChange = { on ->
+                        KbSettings.setClipboardHistoryEnabled(ctx, on)
+                        ErrLog.log(ctx, "settings", "clipboardHistory=$on")
+                    }
                 )
                 SwitchPreference(
                     name = "پیشنهاد کلمه",
                     key = Settings.PREF_SHOW_SUGGESTIONS,
                     default = Defaults.PREF_SHOW_SUGGESTIONS,
+                    description = "نمایش کلمه‌های پیشنهادی در نوار بالا؛ متن تایپی را عوض نمی‌کند",
+                    onCheckedChange = { on -> ErrLog.log(ctx, "settings", "suggestions=$on") }
                 )
                 SwitchPreference(
                     name = "تصحیح خودکار هنگام تایپ",
                     key = Settings.PREF_AUTO_CORRECTION,
                     default = Defaults.PREF_AUTO_CORRECTION,
+                    description = "پیش‌فرض خاموش است تا دقیقاً همان حروفی که می‌زنی تایپ شود. " +
+                        "روشنش کنی ممکن است کلمه سالم را هم عوض کند.",
+                    onCheckedChange = { on -> ErrLog.log(ctx, "settings", "autocorrect=$on") }
                 )
                 SwitchPreference(
                     name = "لرزش کلیدها",
@@ -321,7 +333,12 @@ fun ControlCenterScreen(
                     onClick = { },
                 )
 
-                PreferenceCategory(title = "گزارش و درباره")
+                PreferenceCategory(title = "📋 لاگ و درباره و اعتبار")
+                Preference(
+                    name = "📋 لاگ زنده",
+                    description = "نمایش زنده رویدادها + کپی، ذخیره فایل و اشتراک‌گذاری",
+                    onClick = onClickLiveLog,
+                )
                 Preference(
                     name = "📤 اشتراک‌گذاری گزارش تشخیصی",
                     description = "لاگ رویدادهای صدا و دانلود (متن کلیپ‌بورد هرگز در لاگ نیست)",

@@ -46,6 +46,13 @@ object ErrLog {
         else emptyList()
     } catch (_: Throwable) { emptyList() }
 
+    /** Wipe the log (user action from the live-log screen). */
+    fun clear(context: Context) {
+        try {
+            synchronized(lock) { File(context.filesDir, FILE_NAME).delete() }
+        } catch (_: Throwable) { /* never throw */ }
+    }
+
     /** Full shareable report: header info + every recorded entry. */
     fun fullText(context: Context, header: String): String = try {
         val entries = recent(context, 500)
