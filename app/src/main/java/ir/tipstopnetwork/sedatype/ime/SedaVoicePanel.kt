@@ -252,13 +252,13 @@ object SedaVoicePanel {
     }
 
     private fun listener(ime: LatinIME) = object : SpeechEngine.Listener {
-        override fun onPartialResult(text: String) = mainHandler.post {
+        override fun onPartialResult(text: String) { mainHandler.post {
             if (!accepting || !listening) return@post
             lastPartial = text
             runCatching { ime.currentInputConnection?.setComposingText(text, 1) }
             if (text.isNotBlank()) statusView?.text = text.take(120)
-        }
-        override fun onFinalResult(text: String) = mainHandler.post {
+        } }
+        override fun onFinalResult(text: String) { mainHandler.post {
             if (!accepting) return@post
             accepting = false
             listening = false
@@ -275,8 +275,8 @@ object SedaVoicePanel {
                 stopRequested = false
                 // stay on panel so Shenava replacement can land; user closes manually
             }
-        }
-        override fun onError(message: String) = mainHandler.post {
+        } }
+        override fun onError(message: String) { mainHandler.post {
             accepting = false
             listening = false
             runCatching { ime.currentInputConnection?.finishComposingText() }
@@ -286,27 +286,27 @@ object SedaVoicePanel {
             }
             statusView?.text = message
             ErrLog.log(ime, "ime", "voice error: $message")
-        }
+        } }
         override fun onStateChanged(state: SpeechEngine.State) {}
-        override fun onSegmentReplacement(text: String) = mainHandler.post {
+        override fun onSegmentReplacement(text: String) { mainHandler.post {
             if (text.isEmpty()) return@post
             if (listening || lastFinalText.isEmpty()) {
                 pendingReplacement = text
             } else {
                 applyReplacement(ime, text)
             }
-        }
-        override fun onGuardRebaseline(text: String) = mainHandler.post {
+        } }
+        override fun onGuardRebaseline(text: String) { mainHandler.post {
             lastFinalText = text
-        }
-        override fun onHybridProcessingChanged(processing: Boolean) = mainHandler.post {
+        } }
+        override fun onHybridProcessingChanged(processing: Boolean) { mainHandler.post {
             if (processing) statusView?.text = "در حال پردازش نهایی شنوا…"
             else if (statusView?.text?.toString() == "در حال پردازش نهایی شنوا…")
                 statusView?.text = "متن وارد شد ✅"
-        }
-        override fun onWhisperModeChanged(active: Boolean) = mainHandler.post {
+        } }
+        override fun onWhisperModeChanged(active: Boolean) { mainHandler.post {
             whisperView?.visibility = if (active) View.VISIBLE else View.GONE
-        }
+        } }
     }
 
     private fun drainPendingReplacement(ime: LatinIME) {
