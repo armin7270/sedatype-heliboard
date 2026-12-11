@@ -43,8 +43,7 @@ object SedaVoicePanel {
     private var listening = false
     private var accepting = false
     private var stopRequested = false
-    private var lastPartial = ""
-    private var lastFinalText = ""
+    private val delivery = VoiceTextDelivery()
     private var pendingReplacement: String? = null
     private var statusView: TextView? = null
     private var micView: TextView? = null
@@ -52,6 +51,9 @@ object SedaVoicePanel {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun isShowing(): Boolean = panel != null
+
+    /** True while a dictation session owns the editor text. */
+    fun isDictating(): Boolean = listening || accepting
 
     fun show(ime: LatinIME) {
         if (panel != null) return
@@ -199,6 +201,8 @@ object SedaVoicePanel {
     fun hide(ime: LatinIME) {
         if (listening) {
             stopRequested = true
+            // Cancel: remove the live partial, commit nothing.
+            delivery.planClear()?.let { execute(ime, it) }
             runCatching { engine?.stopListening() }
         }
         val p = panel ?: return
@@ -241,7 +245,8 @@ object SedaVoicePanel {
         stopRequested = false
         accepting = true
         listening = true
-        lastPartial = ""
+        delivery.reset()
+        pendingReplacement = null
         whisperView?.visibility = View.GONE
         micView?.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -255,23 +260,31 @@ object SedaVoicePanel {
     private fun listener(ime: LatinIME) = object : SpeechEngine.Listener {
         override fun onPartialResult(text: String) { mainHandler.post {
             if (!accepting || !listening) return@post
-            lastPartial = text
-            runCatching { ime.currentInputConnection?.setComposingText(text, 1) }
+            val plan = delivery.planPartial(text)
+            if (plan != null && !execute(ime, plan)) {
+                statusView?.text = "متن در ویرایشگر تغییر کرد؛ برای جلوگیری از تکرار، دیکته متوقف شد"
+                accepting = false
+                listening = false
+                runCatching { engine?.stopListening() }
+                return@post
+            }
             if (text.isNotBlank()) statusView?.text = text.take(120)
         } }
         override fun onFinalResult(text: String) { mainHandler.post {
             if (!accepting) return@post
             accepting = false
             listening = false
-            lastPartial = ""
-            runCatching { ime.currentInputConnection?.commitText(text, 1) }
-            lastFinalText = text
+            val plan = delivery.planFinal(text)
+            val delivered = plan == null || execute(ime, plan)
+            if (!delivered) {
+                statusView?.text = "متن در ویرایشگر تغییر کرد؛ متن تکراری وارد نشد"
+            }
             micView?.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0xFF2196F3.toInt())
             }
-            statusView?.text = "متن وارد شد ✅"
-            drainPendingReplacement(ime)
+            if (delivered) statusView?.text = "متن وارد شد ✅"
+            if (delivered) drainPendingReplacement(ime)
             if (stopRequested) {
                 stopRequested = false
                 // stay on panel so Shenava replacement can land; user closes manually
@@ -280,7 +293,7 @@ object SedaVoicePanel {
         override fun onError(message: String) { mainHandler.post {
             accepting = false
             listening = false
-            runCatching { ime.currentInputConnection?.finishComposingText() }
+            delivery.planClear()?.let { execute(ime, it) }
             micView?.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0xFF2196F3.toInt())
@@ -291,14 +304,17 @@ object SedaVoicePanel {
         override fun onStateChanged(state: SpeechEngine.State) {}
         override fun onSegmentReplacement(text: String) { mainHandler.post {
             if (text.isEmpty()) return@post
-            if (listening || lastFinalText.isEmpty()) {
+            if (listening || !delivery.finalDelivered) {
                 pendingReplacement = text
             } else {
                 applyReplacement(ime, text)
             }
         } }
         override fun onGuardRebaseline(text: String) { mainHandler.post {
-            lastFinalText = text
+            // Editor still holds delivery.displayedText; the pending
+            // replacement is verified against that exact text, so a
+            // rebaseline must not rewrite our guard baseline.
+            ErrLog.log(ime, "voice", "guard rebaseline chars=${text.length} displayedChars=${delivery.displayedText.length}")
         } }
         override fun onHybridProcessingChanged(processing: Boolean) { mainHandler.post {
             if (processing) statusView?.text = "در حال پردازش نهایی شنوا…"
@@ -328,33 +344,73 @@ object SedaVoicePanel {
     }
 
     private fun applyReplacement(ime: LatinIME, text: String) {
-        val baseline = lastFinalText
-        if (baseline.isEmpty() || text == baseline) return
-        val ic = ime.currentInputConnection ?: return
-        val before = runCatching {
-            ic.getTextBeforeCursor(baseline.length, 0)?.toString()
-        }.getOrNull() ?: return
-        if (before.length != baseline.length || fold(before) != fold(baseline)) {
-            ErrLog.log(ime, "ime", "replacement guard: baseline mismatch, kept user text")
-            return
+        val plan = delivery.planReplacement(text) ?: return
+        execute(ime, plan)
+    }
+
+    /**
+     * Execute one exact-replacement plan. The previously displayed
+     * hypothesis must still be immediately before the cursor; otherwise
+     * nothing is written (never append cumulative text blindly).
+     */
+    private fun execute(ime: LatinIME, plan: VoiceTextDelivery.Plan): Boolean {
+        val ic = ime.currentInputConnection ?: return false
+        if (plan.oldText.isNotEmpty()) {
+            val before = runCatching {
+                ic.getTextBeforeCursor(plan.oldText.length, 0)?.toString()
+            }.getOrNull()
+            if (before == null || before.length != plan.oldText.length ||
+                fold(before) != fold(plan.oldText)) {
+                ErrLog.log(ime, "voice",
+                    "delivery guard kind=${plan.kind} oldChars=${plan.oldText.length} " +
+                    "newChars=${plan.newText.length} beforeChars=${before?.length ?: -1} action=skip-append")
+                return false
+            }
         }
-        runCatching {
+        val ok = runCatching {
             ic.beginBatchEdit()
-            ic.deleteSurroundingText(baseline.length, 0)
-            ic.commitText(text, 1)
-            ic.endBatchEdit()
+            try {
+                if (plan.oldText.isNotEmpty()) {
+                    ic.deleteSurroundingText(plan.oldText.length, 0)
+                }
+                when {
+                    plan.newText.isNotEmpty() && plan.commit ->
+                        ic.commitText(plan.newText, 1)
+                    plan.newText.isNotEmpty() ->
+                        ic.setComposingText(plan.newText, 1)
+                    else -> {
+                        ic.setComposingText("", 1)
+                        ic.finishComposingText()
+                    }
+                }
+            } finally {
+                ic.endBatchEdit()
+            }
+        }.isSuccess
+        if (ok) {
+            delivery.confirm(plan)
+            ErrLog.log(ime, "voice",
+                "delivery kind=${plan.kind} oldChars=${plan.oldText.length} " +
+                "newChars=${plan.newText.length} commit=${plan.commit}")
+        } else {
+            ErrLog.log(ime, "voice", "delivery failed kind=${plan.kind} newChars=${plan.newText.length}")
         }
-        lastFinalText = text
-        ErrLog.log(ime, "ime", "replacement applied len=${text.length}")
+        return ok
     }
 
     /** One whole word per tap (ZWNJ word = one unit, attached punctuation goes too). */
     fun deleteOneWord(ime: LatinIME) {
         val ic = ime.currentInputConnection ?: return
-        // Composing partial first: clear it as one unit.
-        if (lastPartial.isNotEmpty()) {
-            runCatching { ic.setComposingText("", 1); ic.finishComposingText() }
-            lastPartial = ""
+        // Live partial first: remove exactly one word from it via the
+        // same exact-replacement delivery (never blind append/delete).
+        if (!delivery.finalDelivered && delivery.displayedText.isNotEmpty()) {
+            val cur = delivery.displayedText
+            var i = cur.length
+            while (i > 0 && cur[i - 1] == ' ') i--
+            while (i > 0 && cur[i - 1] in ".,!?؟،؛:…»\"')") i--
+            while (i > 0 && cur[i - 1] != ' ' && cur[i - 1] != '\n') i--
+            val trimmed = cur.substring(0, i).trimEnd()
+            delivery.planPartial(trimmed)?.let { execute(ime, it) }
             return
         }
         val before = runCatching { ic.getTextBeforeCursor(200, 0)?.toString() }
@@ -369,6 +425,5 @@ object SedaVoicePanel {
         while (i > 0 && before[i - 1] != ' ' && before[i - 1] != '\n') i--
         val count = before.length - i
         if (count > 0) runCatching { ic.deleteSurroundingText(count, 0) }
-        lastFinalText = ""
     }
 }

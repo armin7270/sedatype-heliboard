@@ -13,8 +13,8 @@ android {
         applicationId = "ir.tipstopnetwork.sedatype.heli"
         minSdk = 21
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.2.2"
         ndk {
             abiFilters.clear()
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86_64")) // SedaType voice natives

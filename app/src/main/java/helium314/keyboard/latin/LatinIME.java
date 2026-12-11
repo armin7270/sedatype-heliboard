@@ -204,7 +204,12 @@ public class LatinIME extends InputMethodService implements
                     }
                     break;
                 case MSG_RESUME_SUGGESTIONS:
-                    latinIme.mInputLogic.restartSuggestionsOnWordTouchedByCursor(latinIme.mSettings.getCurrent());
+                    // SedaType: while dictating, suggestion restart would
+                    // shrink/finish the voice composing span and make
+                    // cumulative partials accumulate. Voice delivery
+                    // owns the editor text until the final commit.
+                    if (!ir.tipstopnetwork.sedatype.ime.SedaVoicePanel.INSTANCE.isDictating())
+                        latinIme.mInputLogic.restartSuggestionsOnWordTouchedByCursor(latinIme.mSettings.getCurrent());
                     break;
                 case MSG_REOPEN_DICTIONARIES:
                     // We need to re-evaluate the currently composing word in case the script has
@@ -976,6 +981,10 @@ public class LatinIME extends InputMethodService implements
         // view is not displayed we have no means of showing suggestions anyway, and if it is then
         // we want to show suggestions anyway.
         SettingsValues settingsValues = mSettings.getCurrent();
+        // SedaType: selection updates caused by voice partials must not
+        // reset input state / restart suggestions mid-dictation.
+        if (ir.tipstopnetwork.sedatype.ime.SedaVoicePanel.INSTANCE.isDictating())
+            return;
         if (isInputViewShown()
                 && mInputLogic.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 composingSpanStart, composingSpanEnd, settingsValues)) {

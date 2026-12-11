@@ -166,6 +166,11 @@ jobs:
           echo "$SEDATYPE_KEYSTORE_B64" | base64 -d > /tmp/sedatype-heli.p12
           ls -l /tmp/sedatype-heli.p12
 
+      - name: Regression test — dictation must not accumulate partials
+        run: |
+          chmod +x gradlew
+          GRADLE_OPTS="-Xmx6g" ./gradlew testDebugUnitTest --tests "*VoiceTextDeliveryTest*" --stacktrace -Dorg.gradle.jvmargs=-Xmx6g
+
       - name: Build debug APK
         env:
           SEDATYPE_KEYSTORE_FILE: /tmp/sedatype-heli.p12
