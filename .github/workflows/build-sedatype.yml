@@ -162,7 +162,13 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          set -o pipefail
+          ./gradlew assembleDebug 2>&1 | tee /tmp/gradle.log || {
+            echo "::error::Gradle build failed — first errors:"
+            grep -m 30 -E "^e: |error:|FAILED|What went wrong|Unresolved reference" /tmp/gradle.log | while IFS= read -r line; do echo "::error::$line"; done
+            tail -60 /tmp/gradle.log
+            exit 1
+          }
 
       - name: Prepare release files
         run: |
