@@ -163,7 +163,7 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/gradle.log || {
+          GRADLE_OPTS="-Xmx6g" ./gradlew assembleDebug --stacktrace -Dorg.gradle.jvmargs=-Xmx6g 2>&1 | tee /tmp/gradle.log || {
             echo "::error::Gradle build failed — first errors:"
             MSG=$(grep -E "Caused by|Exception|error|Error" /tmp/gradle.log | grep -v "What went wrong" | head -14 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error::$MSG"
