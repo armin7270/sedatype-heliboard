@@ -163,9 +163,9 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew assembleDebug 2>&1 | tee /tmp/gradle.log || {
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/gradle.log || {
             echo "::error::Gradle build failed — first errors:"
-            MSG=$(grep -A 12 "What went wrong" /tmp/gradle.log | head -14 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            MSG=$(grep -E "Caused by|Exception|error|Error" /tmp/gradle.log | grep -v "What went wrong" | head -14 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error::$MSG"
             exit 1
           }
