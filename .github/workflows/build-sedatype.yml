@@ -1,0 +1,56 @@
+name: Build SedaType (HeliBoard fork)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v3
+
+      - name: Bundle Persian dictionary (official HeliBoard dict repo, pinned hash)
+        run: |
+          curl -fsSL "https://codeberg.org/Helium314/aosp-dictionaries/raw/branch/main/dictionaries/main_fa_ir__experimental.dict" \
+            -o app/src/main/assets/dicts/main_fa.dict
+          echo "d37ed94c37d5638dfcd847ee288fc0db7281f7ae5a7cf448751ad333faffbf30  app/src/main/assets/dicts/main_fa.dict" | sha256sum -c -
+          ls -l app/src/main/assets/dicts/main_fa.dict
+
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Prepare release files
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/SedaType-heli_*-debug.apk out/app-debug.apk
+          printf '{"versionCode": 1, "versionName": "0.1.0"}\n' > out/version.json
+          ls -l out
+          sha256sum out/app-debug.apk
+
+      - name: Publish to rolling latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest out/app-debug.apk out/version.json --clobber
+          else
+            gh release create latest out/app-debug.apk out/version.json \
+              --title "SedaType (HeliBoard fork) latest" \
+              --notes "صدای من — فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork. مرحله ۱+۲: حس تایپ فارسی، اعداد لاتین، دیکشنری فارسی باندل‌شده، مرکز کنترل."
+          fi
+          gh release view latest --json assets --jq '.assets[] | "\(.name) \(.size)"'
