@@ -21,3 +21,7 @@
 -dontwarn com.k2fsa.sherpa.onnx.**
 -dontwarn ai.onnxruntime.**
 -dontwarn org.vosk.**
+-dontwarn java.awt.**
+-dontwarn com.sun.jna.**
+-dontwarn javax.swing.**
+-keep class com.sun.jna.** { *; }
