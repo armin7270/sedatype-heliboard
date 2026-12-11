@@ -159,7 +159,19 @@ jobs:
           build_whisper_abi "x86_64"      "x86_64-linux-android26"
           ls -lh app/src/main/jniLibs/*/libwhisper_jni.so
 
+      - name: Restore fixed signing keystore
+        env:
+          SEDATYPE_KEYSTORE_B64: ${{ secrets.SEDATYPE_KEYSTORE_B64 }}
+        run: |
+          echo "$SEDATYPE_KEYSTORE_B64" | base64 -d > /tmp/sedatype-heli.p12
+          ls -l /tmp/sedatype-heli.p12
+
       - name: Build debug APK
+        env:
+          SEDATYPE_KEYSTORE_FILE: /tmp/sedatype-heli.p12
+          SEDATYPE_KEYSTORE_PASSWORD: ${{ secrets.SEDATYPE_KEYSTORE_PASSWORD }}
+          SEDATYPE_KEY_ALIAS: ${{ secrets.SEDATYPE_KEY_ALIAS }}
+          SEDATYPE_KEY_PASSWORD: ${{ secrets.SEDATYPE_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           set -o pipefail

@@ -22,6 +22,21 @@ android {
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
 
+    // SedaType: fixed signing key from CI secrets so updates install in
+    // place (ephemeral runner debug keystore changed signer every build).
+    signingConfigs {
+        getByName("debug") {
+            val ksFile = System.getenv("SEDATYPE_KEYSTORE_FILE")
+            if (!ksFile.isNullOrBlank()) {
+                storeFile = file(ksFile)
+                storePassword = System.getenv("SEDATYPE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SEDATYPE_KEY_ALIAS")
+                keyPassword = System.getenv("SEDATYPE_KEY_PASSWORD")
+                storeType = "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
