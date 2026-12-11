@@ -87,6 +87,8 @@ android {
         jniLibs {
             // shrinks APK by 3 MB, zipped size unchanged
             useLegacyPackaging = true
+            // SedaType voice natives arrive via jniLibs + AARs; first copy wins
+            pickFirsts += "**/*.so"
         }
     }
 
