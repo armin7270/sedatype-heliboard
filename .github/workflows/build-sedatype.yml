@@ -169,7 +169,13 @@ jobs:
       - name: Regression test — dictation must not accumulate partials
         run: |
           chmod +x gradlew
-          GRADLE_OPTS="-Xmx6g" ./gradlew testDebugUnitTest --tests "*VoiceTextDeliveryTest*" --stacktrace -Dorg.gradle.jvmargs=-Xmx6g
+          set -o pipefail
+          GRADLE_OPTS="-Xmx6g" ./gradlew testDebugUnitTest --tests "*VoiceTextDeliveryTest*" --stacktrace -Dorg.gradle.jvmargs=-Xmx6g 2>&1 | tee /tmp/test.log || {
+            echo "::error::Regression test failed — first errors:"
+            MSG=$(grep -E "FAILED|error:|Exception|Caused by|What went wrong|Execution failed" /tmp/test.log | head -14 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error::$MSG"
+            exit 1
+          }
 
       - name: Build debug APK
         env:
