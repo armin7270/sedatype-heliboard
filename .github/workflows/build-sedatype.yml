@@ -165,7 +165,8 @@ jobs:
           set -o pipefail
           ./gradlew assembleDebug 2>&1 | tee /tmp/gradle.log || {
             echo "::error::Gradle build failed — first errors:"
-            grep -E "Caused by|lib/|More than one|already exists|duplicate|Duplicate|zip|Zip|entry" /tmp/gradle.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            MSG=$(grep -A 12 "What went wrong" /tmp/gradle.log | head -14 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error::$MSG"
             exit 1
           }
 
