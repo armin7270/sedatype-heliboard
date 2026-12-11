@@ -78,6 +78,10 @@ class ClipboardHistoryManager(
         val description = clipData.description ?: return
         val timeStamp = ClipboardManagerCompat.getClipTimestamp(clipData)
 
+        // SedaType: never store sensitive clips (passwords etc.)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            description.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true)
+            return
         if (description.hasMimeType("text/*")) {
             val content = clipItem.coerceToText(latinIME)
             if (TextUtils.isEmpty(content)) return

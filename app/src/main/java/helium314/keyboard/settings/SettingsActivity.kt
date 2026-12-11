@@ -64,6 +64,16 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPreferenceChangeListener {
+    // SedaType: interface is always Persian (RTL), regardless of system language
+    override fun attachBaseContext(newBase: Context) {
+        val locale = java.util.Locale("fa")
+        java.util.Locale.setDefault(locale)
+        val config = android.content.res.Configuration(newBase.resources.configuration)
+        config.setLocale(locale)
+        config.setLayoutDirection(locale)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     private val prefs by lazy { this.prefs() }
     val prefChanged = MutableStateFlow(0) // simple counter, as the only relevant information is that something changed
     fun prefChanged() = prefChanged.value++

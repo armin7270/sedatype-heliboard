@@ -702,7 +702,11 @@ public final class InputLogic {
         }
         switch (keyCode) {
             case KeyCode.DELETE:
-                handleBackspaceEvent(event, inputTransaction, false);
+                // SedaType: tap = one whole word, hold = word-by-word (Gboard-style)
+                handleBackspaceEvent(event, inputTransaction,
+                        ir.tipstopnetwork.sedatype.ime.KbSettings.INSTANCE
+                                .isWordDeleteEnabled(mLatinIME));
+
                 // Backspace is a functional key, but it affects the contents of the editor.
                 inputTransaction.setDidAffectContents();
                 break;

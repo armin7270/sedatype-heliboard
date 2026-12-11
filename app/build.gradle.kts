@@ -13,11 +13,11 @@ android {
         applicationId = "ir.tipstopnetwork.sedatype.heli"
         minSdk = 21
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk {
             abiFilters.clear()
-            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
+            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86_64")) // SedaType voice natives
         }
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
@@ -133,6 +133,12 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.9.8")
     implementation("sh.calvin.reorderable:reorderable:3.1.0") // for easier re-ordering
     implementation("com.github.skydoves:colorpicker-compose:1.1.3") // for user-defined colors, newer requires minSdk 23
+
+    // SedaType voice layer (stage 3): sherpa-onnx + ONNX Runtime API
+    // jars are fetched in CI (not committed); Vosk from Maven Central.
+    implementation(files("libs/sherpa-onnx-classes.jar"))
+    implementation(files("libs/onnxruntime-classes.jar"))
+    implementation("com.alphacephei:vosk-android:0.3.47")
 
     // test
     testImplementation(kotlin("test"))

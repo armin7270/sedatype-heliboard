@@ -29,6 +29,136 @@ jobs:
           echo "d37ed94c37d5638dfcd847ee288fc0db7281f7ae5a7cf448751ad333faffbf30  app/src/main/assets/dicts/main_fa.dict" | sha256sum -c -
           ls -l app/src/main/assets/dicts/main_fa.dict
 
+      - name: Install Android SDK platform 35, build-tools and NDK
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          if ! command -v sdkmanager > /dev/null; then
+            export PATH="$(echo $ANDROID_HOME/cmdline-tools/*/bin):$PATH"
+          fi
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.3.13750724"
+
+      - name: Set up Rust with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Build tinyasr + JNI bridge for all ABIs
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C target-feature=+neon"
+          git clone https://github.com/dkaraush/tinyasr.git /tmp/tinyasr
+          git -C /tmp/tinyasr checkout 9511b37225efa610c9b7c7740d735c81f3fd03aa
+          NDK_BIN="${ANDROID_HOME}/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          build_abi() {
+            local RUST_TARGET="$1" ANDROID_ABI="$2" CLANG_BIN="$3" LINKER_VAR="$4"
+            echo "=== Building $ANDROID_ABI ($RUST_TARGET) ==="
+            mkdir -p "app/src/main/jniLibs/${ANDROID_ABI}"
+            (
+              cd /tmp/tinyasr
+              export "${LINKER_VAR}=${NDK_BIN}/${CLANG_BIN}"
+              cargo build --release --target "${RUST_TARGET}" --features c-api
+            )
+            "${NDK_BIN}/${CLANG_BIN}" -shared -fPIC -O3 \
+              -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-s \
+              -I/tmp/tinyasr/include \
+              app/src/main/cpp/tinyasr_jni.c \
+              "/tmp/tinyasr/target/${RUST_TARGET}/release/libtinyasr.a" \
+              -llog -lm -ldl \
+              -o "app/src/main/jniLibs/${ANDROID_ABI}/libtinyasr_jni.so"
+          }
+
+          build_abi "aarch64-linux-android"   "arm64-v8a"   "aarch64-linux-android24-clang"    "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+          build_abi "armv7-linux-androideabi" "armeabi-v7a" "armv7a-linux-androideabi24-clang" "CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER"
+          build_abi "x86_64-linux-android"    "x86_64"      "x86_64-linux-android24-clang"     "CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
+          ls -lh app/src/main/jniLibs/*/libtinyasr_jni.so
+
+      - name: Fetch sherpa-onnx AAR and extract runtime (Apache-2.0)
+        run: |
+          set -euo pipefail
+          mkdir -p app/libs /tmp/sherpa-aar
+          curl -L -o /tmp/sherpa-onnx.aar \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar"
+          ls -lh /tmp/sherpa-onnx.aar
+          cd /tmp/sherpa-aar && unzip -o -q /tmp/sherpa-onnx.aar && cd -
+          cp /tmp/sherpa-aar/classes.jar app/libs/sherpa-onnx-classes.jar
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            mkdir -p "app/src/main/jniLibs/$abi"
+            cp /tmp/sherpa-aar/jni/$abi/*.so "app/src/main/jniLibs/$abi/"
+          done
+          ls -lh app/libs/ app/src/main/jniLibs/*/
+
+      - name: Fetch ONNX Runtime Android API (Apache-2.0) — classes, JNI bridge + renamed MS runtime
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq patchelf > /dev/null
+          mkdir -p /tmp/ort-aar
+          curl -L -o /tmp/onnxruntime-android.aar \
+            "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.28.0/onnxruntime-android-1.28.0.aar"
+          ls -lh /tmp/onnxruntime-android.aar
+          cd /tmp/ort-aar && unzip -o -q /tmp/onnxruntime-android.aar && cd -
+          cp /tmp/ort-aar/classes.jar app/libs/onnxruntime-classes.jar
+          # v0.9.21: the v0.9.19 assumption was WRONG — sherpa's
+          # libonnxruntime.so exports OrtGetApiBase only as
+          # VERS_1.28.2, while the MS JNI bridge requires
+          # VERS_1.28.0, so on device dlopen failed with
+          # "cannot locate symbol OrtGetApiBase" and the neural
+          # pass silently disabled itself. Ship Microsoft's own
+          # runtime under a RENAMED soname so both runtimes
+          # coexist: sherpa keeps its libonnxruntime.so, the Java
+          # bridge binds to libonnxruntime_ms.so (its DT_NEEDED
+          # is repointed with patchelf). The app loads
+          # onnxruntime_ms explicitly before creating a session.
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "/tmp/ort-aar/jni/$abi/libonnxruntime.so" "app/src/main/jniLibs/$abi/libonnxruntime_ms.so"
+            patchelf --set-soname libonnxruntime_ms.so "app/src/main/jniLibs/$abi/libonnxruntime_ms.so"
+            cp "/tmp/ort-aar/jni/$abi/libonnxruntime4j_jni.so" "app/src/main/jniLibs/$abi/"
+            patchelf --replace-needed libonnxruntime.so libonnxruntime_ms.so \
+              "app/src/main/jniLibs/$abi/libonnxruntime4j_jni.so"
+            echo "== $abi =="
+            readelf -d "app/src/main/jniLibs/$abi/libonnxruntime_ms.so" | grep -i "soname.*libonnxruntime_ms"
+            readelf -d "app/src/main/jniLibs/$abi/libonnxruntime4j_jni.so" | grep -i "needed.*libonnxruntime_ms"
+            if readelf -d "app/src/main/jniLibs/$abi/libonnxruntime4j_jni.so" | grep -q "needed.*\[libonnxruntime\.so\]"; then
+              echo "::error::JNI bridge still references libonnxruntime.so for $abi"
+              exit 1
+            fi
+          done
+          ls -lh app/libs/ app/src/main/jniLibs/*/
+
+      - name: Build whisper.cpp (MIT) + JNI bridge for all ABIs
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.7.6 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper
+          NDK="${ANDROID_HOME}/ndk/27.3.13750724"
+          LLVMBIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          build_whisper_abi() {
+            local ANDROID_ABI="$1" TARGET="$2"
+            echo "=== whisper.cpp $ANDROID_ABI ==="
+            cmake -S /tmp/whisper -B "/tmp/whisper/build-$ANDROID_ABI" \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$ANDROID_ABI" -DANDROID_PLATFORM=android-26 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_SHARED_LIBS=OFF -DWHISPER_SDL2=OFF -DGGML_OPENMP=OFF \
+              -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=OFF
+            cmake --build "/tmp/whisper/build-$ANDROID_ABI" -j"$(nproc)" --target whisper
+            local B="/tmp/whisper/build-$ANDROID_ABI"
+            "$LLVMBIN/clang++" --target="$TARGET" -shared -fPIC -O3 \
+              -std=c++17 \
+              -I/tmp/whisper/include -I/tmp/whisper/ggml/include \
+              app/src/main/cpp/whisper_jni.cpp \
+              "$B/src/libwhisper.a" \
+              "$B/ggml/src/libggml.a" "$B/ggml/src/libggml-cpu.a" "$B/ggml/src/libggml-base.a" \
+              -llog -lm -ldl \
+              -o "app/src/main/jniLibs/$ANDROID_ABI/libwhisper_jni.so"
+          }
+
+          build_whisper_abi "arm64-v8a"   "aarch64-linux-android26"
+          build_whisper_abi "armeabi-v7a" "armv7a-linux-androideabi26"
+          build_whisper_abi "x86_64"      "x86_64-linux-android26"
+          ls -lh app/src/main/jniLibs/*/libwhisper_jni.so
+
       - name: Build debug APK
         run: |
           chmod +x gradlew
@@ -38,7 +168,10 @@ jobs:
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/SedaType-heli_*-debug.apk out/app-debug.apk
-          printf '{"versionCode": 1, "versionName": "0.1.0"}\n' > out/version.json
+          VC=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts | head -1)
+          VN=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          printf '{"versionCode": %s, "versionName": "%s"}\n' "$VC" "$VN" > out/version.json
+          cat out/version.json
           ls -l out
           sha256sum out/app-debug.apk
 
@@ -48,9 +181,10 @@ jobs:
         run: |
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest out/app-debug.apk out/version.json --clobber
+            gh release edit latest --notes "صدای من — فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork. مرحله ۳: تایپ صوتی فارسی آفلاین (tinyasr زنده + شنوا نهایی + رأی‌گیری + قفل فارسی)، نجوا، کلیپ‌بورد ۱۰تایی، حذف کلمه‌ای، رابط کاملاً فارسی." || true
           else
             gh release create latest out/app-debug.apk out/version.json \
               --title "SedaType (HeliBoard fork) latest" \
-              --notes "صدای من — فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork. مرحله ۱+۲: حس تایپ فارسی، اعداد لاتین، دیکشنری فارسی باندل‌شده، مرکز کنترل."
+              --notes "صدای من — فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork. مرحله ۳: تایپ صوتی فارسی آفلاین (tinyasr زنده + شنوا نهایی + رأی‌گیری + قفل فارسی)، نجوا، کلیپ‌بورد ۱۰تایی، حذف کلمه‌ای، رابط کاملاً فارسی و برند TipsTopNetwork."
           fi
           gh release view latest --json assets --jq '.assets[] | "\(.name) \(.size)"'

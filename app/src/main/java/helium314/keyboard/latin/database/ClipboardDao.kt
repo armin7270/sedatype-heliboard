@@ -132,6 +132,9 @@ class ClipboardDao private constructor(private val db: Database) {
             deleteIfSizeExceeded(context.prefs())
         cache.add(entry)
         cache.sort()
+        // SedaType: keep only the last 10 unpinned clips (Gboard-style)
+        val unpinned = cache.filter { !it.isPinned }
+        if (unpinned.size > 10) delete(unpinned.drop(10))
         listener?.onClipInserted(cache.indexOf(entry))
     }
 

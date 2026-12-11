@@ -560,4 +560,11 @@
     <string name="sedatype_cc_brand">برند</string>
     <string name="sedatype_cc_brand_name">TipsTopNetwork</string>
     <string name="sedatype_cc_brand_desc">بر پایه HeliBoard (GPL-3.0)، کیبورد متن‌باز بر پایه AOSP</string>
+    <string name="show_dpad_key">کلید جهت‌نما</string>
+    <string name="delete_swipe_letters">حرف‌ها</string>
+    <string name="delete_swipe_words">کلمه‌ها</string>
+    <string name="recent_emojis_cleared">ایموجی‌های اخیر پاک شدند</string>
+    <string name="prefs_enable_hardware_keyboard">پشتیبانی از صفحه‌کلید سخت‌افزاری</string>
+    <string name="accent_shifted_icon">آیکن شیفت لهجه‌دار</string>
+    <string name="gesture_data_single_instance_per_word">فقط یک مورد برای هر کلمه نشان بده</string>
 </resources>
