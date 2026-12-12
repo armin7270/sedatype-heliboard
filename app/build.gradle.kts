@@ -13,13 +13,17 @@ android {
         applicationId = "ir.tipstopnetwork.sedatype.heli"
         minSdk = 21
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.2.3"
         ndk {
             abiFilters.clear()
-            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86_64")) // SedaType voice natives
+            // SedaType 0.2.3 lightening: arm64 only (Armin's pissarro);
+            // drops two full native stacks from the APK.
+            abiFilters.addAll(listOf("arm64-v8a"))
         }
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        // SedaType UI is Persian-only; keep fa + en resources only.
+        resConfigs("fa", "en")
     }
 
     // SedaType: fixed signing key from CI secrets so updates install in
@@ -54,6 +58,7 @@ android {
             // "normal" debug has minify for smaller APK to fit the GitHub 25 MB limit when zipped
             // and for better performance in case users want to install a debug APK
             isMinifyEnabled = true
+            isShrinkResources = true // SedaType 0.2.3 lightening
             isJniDebuggable = false
         }
         create("runTests") { // build variant for running tests on CI that skips tests known to fail
@@ -71,7 +76,10 @@ android {
         androidComponents.onVariants { variant: ApplicationVariant ->
             if (variant.buildType == "debug") {
                 // got a little too big for GitHub after some dependency upgrades, so we remove the largest dictionary
-                variant.androidResources.ignoreAssetsPatterns = listOf("main_ro.dict")
+                // SedaType 0.2.3 lightening: dictionaries only Persian
+                // (bundled in CI as main_fa.dict) + English; drop ~29 MB
+                // of other-language dicts. Typing/dictation unaffected.
+                variant.androidResources.ignoreAssetsPatterns = listOf("main_bg.dict", "main_bn.dict", "main_de.dict", "main_el.dict", "main_es.dict", "main_fr.dict", "main_hu.dict", "main_it.dict", "main_nl.dict", "main_pl.dict", "main_pt-BR.dict", "main_pt-PT.dict", "main_ro.dict", "main_ru.dict", "main_sv.dict", "main_tr.dict")
                 variant.proguardFiles = emptyList()
                 //noinspection ProguardAndroidTxtUsage we intentionally use the "normal" file here
                 variant.proguardFiles.add(project.layout.buildDirectory.file(project.buildFile.parent + "/dontoptimize.pro"))
