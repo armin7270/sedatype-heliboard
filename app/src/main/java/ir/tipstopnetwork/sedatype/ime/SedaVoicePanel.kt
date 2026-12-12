@@ -132,7 +132,7 @@ object SedaVoicePanel {
             topMargin = 10.dp()
         })
         val chip = TextView(ctx).apply {
-            text = "tinyasr زنده  •  شنوا نهایی  •  فقط فارسی"
+            this.text = "tinyasr زنده  •  شنوا نهایی  •  فقط فارسی"
             textSize = 12.5f
             setTextColor(muted)
             gravity = Gravity.CENTER
