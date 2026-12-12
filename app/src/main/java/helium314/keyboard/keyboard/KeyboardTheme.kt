@@ -135,7 +135,17 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             val prefs = context.prefs()
             val isNight = SettingsActivity.forceNight
                 ?: (ResourceUtils.isNight(context.resources) && prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT))
-            val themeName = SettingsActivity.forceTheme ?: if (isNight)
+            // SedaType approved design: explicit system/dark/light choice
+            // from the control center wins over the stock day/night prefs.
+            val sedaMode = ir.tipstopnetwork.sedatype.ime.KbSettings.getThemeMode(context)
+            val themeName = SettingsActivity.forceTheme ?: when (sedaMode) {
+                ir.tipstopnetwork.sedatype.ime.ThemeMode.DARK -> THEME_DARK
+                ir.tipstopnetwork.sedatype.ime.ThemeMode.LIGHT -> THEME_LIGHT
+                ir.tipstopnetwork.sedatype.ime.ThemeMode.SYSTEM -> if (isNight)
+                    prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT)
+                else
+                    prefs.getString(Settings.PREF_THEME_COLORS, Defaults.PREF_THEME_COLORS)
+            } ?: if (isNight)
                 prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT)
             else
                 prefs.getString(Settings.PREF_THEME_COLORS, Defaults.PREF_THEME_COLORS)
@@ -168,10 +178,10 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     themeStyle,
                     hasBorders,
                     ContextCompat.getColor(context, R.color.gesture_trail_color_lxx_dark),
-                    "#0B1220".toColorInt(),
-                    "#131C2E".toColorInt(),
+                    "#0E1626".toColorInt(), // preview kb-bg dark
+                    "#1B2438".toColorInt(), // preview key dark
+                    "#131C2E".toColorInt(), // preview key-special dark
                     "#1B2438".toColorInt(),
-                    "#131C2E".toColorInt(),
                     ContextCompat.getColor(context, R.color.key_text_color_lxx_dark),
                     ContextCompat.getColor(context, R.color.key_hint_letter_color_lxx_dark),
                     keyboardBackground = backgroundImage
