@@ -57,6 +57,20 @@ enum class DigitsMode(val id: String, val labelFa: String) {
     }
 }
 
+/** «ظاهر»: system / dark / light for keyboard, voice panel and settings.
+ *  Approved design 2026-12-12 («قشنگن دوستشون دارم فقط حالت لایتو هم
+ *  بهش اضافه کن») — full light mode on every surface. */
+enum class ThemeMode(val id: String, val labelFa: String) {
+    SYSTEM("system", "سیستم"),
+    DARK("dark", "تیره"),
+    LIGHT("light", "روشن");
+
+    companion object {
+        fun fromId(id: String?): ThemeMode =
+            entries.firstOrNull { it.id == id } ?: SYSTEM
+    }
+}
+
 object KbSettings {
     private const val PREFS = "sedatype_keyboard"
     private const val KEY_WHISPER = "kb_whisper"
@@ -64,6 +78,7 @@ object KbSettings {
     private const val KEY_CLIPBOARD = "kb_clipboard_history"
     private const val KEY_DIGITS = "kb_digits_mode"
     private const val KEY_WORD_DELETE = "kb_word_delete"
+    private const val KEY_THEME_MODE = "kb_theme_mode"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -106,5 +121,22 @@ object KbSettings {
 
     fun setWordDeleteEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_WORD_DELETE, enabled).apply()
+    }
+
+    fun getThemeMode(context: Context): ThemeMode =
+        ThemeMode.fromId(prefs(context).getString(KEY_THEME_MODE, null))
+
+    fun setThemeMode(context: Context, mode: ThemeMode) {
+        prefs(context).edit().putString(KEY_THEME_MODE, mode.id).apply()
+    }
+
+    /** Resolved dark/light for every SedaType surface. */
+    fun isDark(context: Context): Boolean = when (getThemeMode(context)) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM ->
+            (context.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
 }
