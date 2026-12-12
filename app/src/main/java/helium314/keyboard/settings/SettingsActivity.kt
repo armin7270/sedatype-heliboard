@@ -109,7 +109,11 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
         val cv = runBlocking { cvDeferred.await() }
         runBlocking { jobs.joinAll() }
         cv.setContent {
-            Theme {
+            val prefTick by prefChanged.collectAsState()
+            // SedaType: settings follow the control-center theme choice
+            // (system/dark/light); prefTick recomposes on change.
+            @Suppress("UNUSED_EXPRESSION") prefTick
+            Theme(dark = ir.tipstopnetwork.sedatype.ime.KbSettings.isDark(ctx)) {
                 Surface {
                     val dictUri by dictUriFlow.collectAsState()
                     val crashReports by crashReportFiles.collectAsState()
