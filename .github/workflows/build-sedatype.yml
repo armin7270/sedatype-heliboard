@@ -41,9 +41,9 @@ jobs:
       - name: Set up Rust with Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          targets: aarch64-linux-android
 
-      - name: Build tinyasr + JNI bridge for all ABIs
+      - name: Build tinyasr + JNI bridge (arm64 only, 0.2.3 lightening)
         run: |
           set -euo pipefail
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C target-feature=+neon"
@@ -70,8 +70,6 @@ jobs:
           }
 
           build_abi "aarch64-linux-android"   "arm64-v8a"   "aarch64-linux-android24-clang"    "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
-          build_abi "armv7-linux-androideabi" "armeabi-v7a" "armv7a-linux-androideabi24-clang" "CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER"
-          build_abi "x86_64-linux-android"    "x86_64"      "x86_64-linux-android24-clang"     "CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
           ls -lh app/src/main/jniLibs/*/libtinyasr_jni.so
 
       - name: Fetch sherpa-onnx AAR and extract runtime (Apache-2.0)
@@ -83,7 +81,7 @@ jobs:
           ls -lh /tmp/sherpa-onnx.aar
           cd /tmp/sherpa-aar && unzip -o -q /tmp/sherpa-onnx.aar && cd -
           cp /tmp/sherpa-aar/classes.jar app/libs/sherpa-onnx-classes.jar
-          for abi in arm64-v8a armeabi-v7a x86_64; do
+          for abi in arm64-v8a; do
             mkdir -p "app/src/main/jniLibs/$abi"
             cp /tmp/sherpa-aar/jni/$abi/*.so "app/src/main/jniLibs/$abi/"
           done
@@ -110,7 +108,7 @@ jobs:
           # bridge binds to libonnxruntime_ms.so (its DT_NEEDED
           # is repointed with patchelf). The app loads
           # onnxruntime_ms explicitly before creating a session.
-          for abi in arm64-v8a armeabi-v7a x86_64; do
+          for abi in arm64-v8a; do
             cp "/tmp/ort-aar/jni/$abi/libonnxruntime.so" "app/src/main/jniLibs/$abi/libonnxruntime_ms.so"
             patchelf --set-soname libonnxruntime_ms.so "app/src/main/jniLibs/$abi/libonnxruntime_ms.so"
             cp "/tmp/ort-aar/jni/$abi/libonnxruntime4j_jni.so" "app/src/main/jniLibs/$abi/"
@@ -126,7 +124,7 @@ jobs:
           done
           ls -lh app/libs/ app/src/main/jniLibs/*/
 
-      - name: Build whisper.cpp (MIT) + JNI bridge for all ABIs
+      - name: Build whisper.cpp (MIT) + JNI bridge (arm64 only)
         run: |
           set -euo pipefail
           git clone --depth 1 --branch v1.7.6 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper
@@ -155,8 +153,6 @@ jobs:
           }
 
           build_whisper_abi "arm64-v8a"   "aarch64-linux-android26"
-          build_whisper_abi "armeabi-v7a" "armv7a-linux-androideabi26"
-          build_whisper_abi "x86_64"      "x86_64-linux-android26"
           ls -lh app/src/main/jniLibs/*/libwhisper_jni.so
 
       - name: Restore fixed signing keystore
