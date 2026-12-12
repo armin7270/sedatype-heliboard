@@ -4,7 +4,6 @@ package ir.tipstopnetwork.sedatype.ime
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -48,6 +47,8 @@ object SedaVoicePanel {
     private var statusView: TextView? = null
     private var micView: TextView? = null
     private var whisperView: TextView? = null
+    private var waveView: WaveformView? = null
+    private var chipView: TextView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun isShowing(): Boolean = panel != null
@@ -60,8 +61,9 @@ object SedaVoicePanel {
         ErrLog.log(ime, "voice", "voice panel opened (mic key)")
         val decor = ime.window?.window?.decorView as? ViewGroup ?: return
         val ctx = ime
-        val dark = (ctx.resources.configuration.uiMode and
-            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        // Approved design: panel follows the control-center theme
+        // choice (system/dark/light), full light mode included.
+        val dark = KbSettings.isDark(ctx)
         val bg = if (dark) 0xFF0B1220.toInt() else 0xFFF6F8FB.toInt()
         val surface = if (dark) 0xFF131C2E.toInt() else 0xFFFFFFFF.toInt()
         val text = if (dark) 0xFFE8EEF7.toInt() else 0xFF0E1A2B.toInt()
@@ -118,6 +120,33 @@ object SedaVoicePanel {
         statusView = status
         root.addView(status, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Live brand waveform (blue -> cyan) + engine chips, as approved.
+        val wave = WaveformView(
+            ctx, 0xFF2196F3.toInt(), 0xFF22D3EE.toInt(),
+            if (dark) 0x332196F3 else 0x222196F3
+        )
+        waveView = wave
+        root.addView(wave, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 44.dp()).apply {
+            topMargin = 10.dp()
+        })
+        val chip = TextView(ctx).apply {
+            text = "tinyasr زنده  •  شنوا نهایی  •  فقط فارسی"
+            textSize = 12.5f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+            setPadding(14.dp(), 7.dp(), 14.dp(), 7.dp())
+            background = GradientDrawable().apply {
+                cornerRadius = 50.dp().toFloat()
+                setColor(if (dark) 0x242196F3 else 0x1F2196F3)
+                setStroke(1, 0x662196F3)
+            }
+        }
+        chipView = chip
+        root.addView(chip, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = 8.dp() })
 
         val whisper = TextView(ctx).apply {
             this.text = "🤫 حالت نجوا روشن است"
@@ -211,6 +240,8 @@ object SedaVoicePanel {
         statusView = null
         micView = null
         whisperView = null
+        waveView = null
+        chipView = null
         listening = false
         accepting = false
     }
@@ -248,9 +279,12 @@ object SedaVoicePanel {
         delivery.reset()
         pendingReplacement = null
         whisperView?.visibility = View.GONE
+        waveView?.listening = true
+        chipView?.text = "● در حال شنیدن — فقط فارسی"
+        micView?.text = "⏹"
         micView?.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(0xFF22C55E.toInt())
+            setColor(0xFFFF3344.toInt())
         }
         statusView?.text = "در حال گوش‌دادن… فارسی صحبت کن"
         // Persian-only dictation: english=false always (language lock).
@@ -279,10 +313,7 @@ object SedaVoicePanel {
             if (!delivered) {
                 statusView?.text = "متن در ویرایشگر تغییر کرد؛ متن تکراری وارد نشد"
             }
-            micView?.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFF2196F3.toInt())
-            }
+            resetMic()
             if (delivered) statusView?.text = "متن وارد شد ✅"
             if (delivered) drainPendingReplacement(ime)
             if (stopRequested) {
@@ -294,10 +325,7 @@ object SedaVoicePanel {
             accepting = false
             listening = false
             delivery.planClear()?.let { execute(ime, it) }
-            micView?.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFF2196F3.toInt())
-            }
+            resetMic()
             statusView?.text = message
             ErrLog.log(ime, "ime", "voice error: $message")
         } }
@@ -324,6 +352,16 @@ object SedaVoicePanel {
         override fun onWhisperModeChanged(active: Boolean) { mainHandler.post {
             whisperView?.visibility = if (active) View.VISIBLE else View.GONE
         } }
+    }
+
+    private fun resetMic() {
+        waveView?.listening = false
+        chipView?.text = "tinyasr زنده  •  شنوا نهایی  •  فقط فارسی"
+        micView?.text = "🎤"
+        micView?.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xFF2196F3.toInt())
+        }
     }
 
     private fun drainPendingReplacement(ime: LatinIME) {
