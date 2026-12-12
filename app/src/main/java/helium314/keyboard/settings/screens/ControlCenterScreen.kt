@@ -59,6 +59,7 @@ import helium314.keyboard.settings.preferences.PreferenceCategory
 import helium314.keyboard.settings.preferences.SwitchPreference
 import ir.tipstopnetwork.sedatype.ime.CorrectionLevel
 import ir.tipstopnetwork.sedatype.ime.KbSettings
+import ir.tipstopnetwork.sedatype.ime.ThemeMode
 import ir.tipstopnetwork.sedatype.ime.WhisperSetting
 import ir.tipstopnetwork.sedatype.speech.ErrLog
 import ir.tipstopnetwork.sedatype.speech.ModeSpeechEngine
@@ -88,6 +89,7 @@ fun ControlCenterScreen(
         mutableStateOf(KbSettings.getWhisperSetting(ctx) == WhisperSetting.ON)
     }
     var wordDelete by remember { mutableStateOf(KbSettings.isWordDeleteEnabled(ctx)) }
+    var themeMode by remember { mutableStateOf(KbSettings.getThemeMode(ctx)) }
     var micGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
@@ -167,6 +169,34 @@ fun ControlCenterScreen(
                                 color = Color(0xFFC9EFFF), fontSize = 13.sp
                             )
                         }
+                    }
+                }
+
+                PreferenceCategory(title = "🎨 ظاهر")
+                Preference(
+                    name = "حالت تیره / روشن",
+                    description = "روی کیبورد، پنل صدا و تنظیمات اعمال می‌شود؛ انتخابت ذخیره می‌شود",
+                    onClick = { },
+                )
+                SingleChoiceSegmentedButtonRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                ) {
+                    ThemeMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = themeMode == mode,
+                            onClick = {
+                                themeMode = mode
+                                KbSettings.setThemeMode(ctx, mode)
+                                ErrLog.log(ctx, "settings", "themeMode=${mode.id}")
+                                (ctx as? helium314.keyboard.settings.SettingsActivity)
+                                    ?.prefChanged()
+                                helium314.keyboard.keyboard.KeyboardSwitcher
+                                    .getInstance().setThemeNeedsReload()
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index, ThemeMode.entries.size
+                            ),
+                        ) { Text(mode.labelFa) }
                     }
                 }
 
