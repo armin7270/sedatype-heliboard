@@ -27,10 +27,24 @@ class VoiceTextDelivery {
         val newText: String,
         val commit: Boolean,
         val kind: Kind,
+        /** True when the user themselves edited (word delete). */
+        val userEdit: Boolean = false,
     )
 
     /** Text currently shown in the editor for this dictation session. */
     var displayedText: String = ""
+        private set
+
+    /**
+     * Last non-empty text actually shown this session (0.3.2 device
+     * log): the engine revised a 21-char Persian partial down to a
+     * Latin-only hypothesis, LangLock filtered it to "", the empty
+     * partial cleared the editor, and the empty final then committed
+     * chars=0 — the spoken text vanished on app switch. Hard rule:
+     * an empty partial/final NEVER erases non-empty displayed text;
+     * this snapshot is what an empty final commits instead.
+     */
+    var lastNonEmptySnapshot: String = ""
         private set
 
     var finalDelivered: Boolean = false
@@ -38,20 +52,44 @@ class VoiceTextDelivery {
 
     fun reset() {
         displayedText = ""
+        lastNonEmptySnapshot = ""
         finalDelivered = false
     }
 
-    /** Cumulative partial -> replace previous partial in composing. */
+    /**
+     * Cumulative partial -> replace previous partial in composing.
+     * An empty partial never clears non-empty displayed text (see
+     * [lastNonEmptySnapshot]); it is dropped and the snapshot stays.
+     */
     fun planPartial(text: String): Plan? {
         if (finalDelivered) return null
+        if (text.isEmpty() && displayedText.isNotEmpty()) return null
         if (text == displayedText) return null
         return Plan(displayedText, text, commit = false, kind = Kind.PARTIAL)
     }
 
-    /** Final -> replace the live partial and commit exactly once. */
+    /**
+     * The user's own edit of the live text (panel word-delete). This
+     * is the only partial-shaped path allowed to shrink to "" — and
+     * it moves the snapshot with it, so a later empty final cannot
+     * resurrect a word the user deleted.
+     */
+    fun planUserEdit(text: String): Plan? {
+        if (finalDelivered) return null
+        if (text == displayedText) return null
+        return Plan(displayedText, text, commit = false, kind = Kind.PARTIAL,
+            userEdit = true)
+    }
+
+    /**
+     * Final -> replace the live partial and commit exactly once. An
+     * empty final with a non-empty snapshot commits the snapshot
+     * instead of erasing what the user already saw.
+     */
     fun planFinal(text: String): Plan? {
         if (finalDelivered) return null
-        return Plan(displayedText, text, commit = true, kind = Kind.FINAL)
+        val effective = if (text.isEmpty()) lastNonEmptySnapshot else text
+        return Plan(displayedText, effective, commit = true, kind = Kind.FINAL)
     }
 
     /** Cancel/error -> remove the live partial, commit nothing. */
@@ -63,7 +101,37 @@ class VoiceTextDelivery {
     /** Call only after the editor accepted [plan] (exact-old verified). */
     fun confirm(plan: Plan) {
         displayedText = plan.newText
+        when {
+            // User's own edit defines the snapshot, even down to "".
+            plan.userEdit -> lastNonEmptySnapshot = plan.newText
+            plan.newText.isNotEmpty() -> lastNonEmptySnapshot = plan.newText
+        }
         if (plan.kind == Kind.FINAL) finalDelivered = true
+    }
+}
+
+/**
+ * Pure auto-start decision for the keyboard mic key (0.3.2, Armin's
+ * request): tapping the mic icon opens the panel AND starts dictation
+ * immediately — no separate start button. Sensitive fields stay
+ * locked; missing permission/model shows the existing guidance and
+ * never starts a fake recording.
+ */
+object VoiceAutoStart {
+
+    enum class Decision { START, SHOW_GUIDANCE, ALREADY_LISTENING }
+
+    fun decide(
+        sensitiveField: Boolean,
+        micPermission: Boolean,
+        modelsReady: Boolean,
+        alreadyListening: Boolean,
+        finalInFlight: Boolean,
+    ): Decision = when {
+        alreadyListening || finalInFlight -> Decision.ALREADY_LISTENING
+        sensitiveField || !micPermission || !modelsReady ->
+            Decision.SHOW_GUIDANCE
+        else -> Decision.START
     }
 }
 

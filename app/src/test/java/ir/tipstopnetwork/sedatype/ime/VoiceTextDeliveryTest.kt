@@ -73,15 +73,91 @@ class VoiceTextDeliveryTest {
     }
 
     @Test
-    fun emptyPartialRebaselineClearsPrevious() {
+    fun emptyPartialNeverClearsDisplayedText() {
+        // 0.3.2 rule (0.3.1 device log session 2): an empty engine
+        // revision must not erase text already shown. Only the
+        // user's own edit may shrink the live text to "".
         val d = VoiceTextDelivery()
         val e = HostileEditor("متن قبلی ")
         deliver(d, e, d.planPartial("حذف شده"))
-        deliver(d, e, d.planPartial(""))
+        assertNull(d.planPartial(""))
+        assertEquals("متن قبلی حذف شده", e.text)
+        assertEquals("حذف شده", d.displayedText)
+        deliver(d, e, d.planUserEdit(""))
         assertEquals("متن قبلی ", e.text)
-        deliver(d, e, d.planPartial("شروع تازه"))
-        deliver(d, e, d.planFinal("شروع تازه"))
-        assertEquals("متن قبلی شروع تازه", e.text)
+        assertEquals("", d.lastNonEmptySnapshot)
+    }
+
+    @Test
+    fun emptyFinalCommitsLastSnapshotOnceAppSwitch() {
+        // 0.3.1 log session 2 exactly: partials grow to 21 chars,
+        // then an empty partial, then an empty APP_SWITCH final
+        // (droppedLatin=8). The snapshot must commit exactly once.
+        val d = VoiceTextDelivery()
+        val e = HostileEditor()
+        deliver(d, e, d.planPartial("رفتم تو"))
+        deliver(d, e, d.planPartial("رفتم تو برنامه دیگه"))
+        assertEquals(19, d.displayedText.length)
+        assertNull(d.planPartial("")) // empty revision dropped
+        assertEquals("رفتم تو برنامه دیگه", e.text)
+        val plan = d.planFinal("") // empty engine final
+        assertEquals("رفتم تو برنامه دیگه", plan!!.newText)
+        assertEquals(true, deliver(d, e, plan))
+        assertEquals("رفتم تو برنامه دیگه", e.text)
+        assertNull(d.planFinal(""))
+        assertNull(d.planPartial("برگرد"))
+        // Sent; fresh session must not resurrect the snapshot.
+        e.text = ""
+        d.reset()
+        assertEquals("", d.lastNonEmptySnapshot)
+        assertNull(d.planFinal("")?.takeIf { it.newText.isNotEmpty() })
+    }
+
+    @Test
+    fun explicitCancelClearsAndCommitsNothing() {
+        val d = VoiceTextDelivery()
+        val e = HostileEditor("سلام ")
+        deliver(d, e, d.planPartial("نیمه‌کاره"))
+        deliver(d, e, d.planClear())
+        assertEquals("سلام ", e.text)
+    }
+
+    @Test
+    fun wordDeleteMovesSnapshotSoDeletedWordStaysGone() {
+        val d = VoiceTextDelivery()
+        val e = HostileEditor()
+        deliver(d, e, d.planPartial("سلام دنیا امروز"))
+        deliver(d, e, d.planUserEdit("سلام دنیا"))
+        val plan = d.planFinal("")
+        assertEquals("سلام دنیا", plan!!.newText)
+        deliver(d, e, plan)
+        assertEquals("سلام دنیا", e.text)
+    }
+
+    @Test
+    fun micKeyAutoStartDecision() {
+        // Ready + normal field -> start immediately, no start tap.
+        assertEquals(
+            VoiceAutoStart.Decision.START,
+            VoiceAutoStart.decide(false, true, true, false, false))
+        // Sensitive field stays locked; missing permission/model
+        // shows guidance, never a fake recording.
+        assertEquals(
+            VoiceAutoStart.Decision.SHOW_GUIDANCE,
+            VoiceAutoStart.decide(true, true, true, false, false))
+        assertEquals(
+            VoiceAutoStart.Decision.SHOW_GUIDANCE,
+            VoiceAutoStart.decide(false, false, true, false, false))
+        assertEquals(
+            VoiceAutoStart.Decision.SHOW_GUIDANCE,
+            VoiceAutoStart.decide(false, true, false, false, false))
+        // Already listening / final in flight: do not restart.
+        assertEquals(
+            VoiceAutoStart.Decision.ALREADY_LISTENING,
+            VoiceAutoStart.decide(false, true, true, true, false))
+        assertEquals(
+            VoiceAutoStart.Decision.ALREADY_LISTENING,
+            VoiceAutoStart.decide(false, true, true, false, true))
     }
 
     @Test

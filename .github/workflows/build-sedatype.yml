@@ -133,10 +133,10 @@ jobs:
         run: |
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest out/app-debug.apk out/version.json out/app-debug.apk.sha256 --clobber
-            gh release edit latest --notes "صدای من 0.3.1 — اصلاح تحویل متن بر پایه لاگ دستگاه (بستن پنل/تغییر برنامه متن گفته‌شده را یک بار commit می‌کند، دیگر ناپدید نمی‌شود) + به‌روزرسانی درون‌برنامه‌ای از مرکز کنترل (بررسی نسخه رسمی، دانلود با بررسی checksum، نصب با تأیید کاربر در نصب‌کننده سیستم). دیکته فارسی کاملاً آفلاین با یک مسیر واحد tinyasr؛ فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork." || true
+            gh release edit latest --notes "صدای من 0.3.2 — partial/final خالی دیگر متن نمایش‌داده‌شده را پاک نمی‌کند (آخرین snapshot غیرخالی یک بار commit می‌شود) + شروع خودکار ضبط با زدن میکروفون کیبورد + حذف کامل تصحیح خودکار کیبورد (پیشنهاد کلمه می‌ماند؛ اصلاح گفتار فقط بازبینی زنده tinyasr و نرمال‌سازی سبک final است) + فاصله ۶ ساعته بررسی خودکار آپدیت. دیکته فارسی کاملاً آفلاین با یک مسیر واحد tinyasr؛ فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork." || true
           else
             gh release create latest out/app-debug.apk out/version.json out/app-debug.apk.sha256 \
               --title "SedaType (HeliBoard fork) latest" \
-              --notes "صدای من 0.3.1 — اصلاح تحویل متن بر پایه لاگ دستگاه (بستن پنل/تغییر برنامه متن گفته‌شده را یک بار commit می‌کند، دیگر ناپدید نمی‌شود) + به‌روزرسانی درون‌برنامه‌ای از مرکز کنترل (بررسی نسخه رسمی، دانلود با بررسی checksum، نصب با تأیید کاربر در نصب‌کننده سیستم). دیکته فارسی کاملاً آفلاین با یک مسیر واحد tinyasr؛ فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork."
+              --notes "صدای من 0.3.2 — partial/final خالی دیگر متن نمایش‌داده‌شده را پاک نمی‌کند (آخرین snapshot غیرخالی یک بار commit می‌شود) + شروع خودکار ضبط با زدن میکروفون کیبورد + حذف کامل تصحیح خودکار کیبورد (پیشنهاد کلمه می‌ماند؛ اصلاح گفتار فقط بازبینی زنده tinyasr و نرمال‌سازی سبک final است) + فاصله ۶ ساعته بررسی خودکار آپدیت. دیکته فارسی کاملاً آفلاین با یک مسیر واحد tinyasr؛ فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork."
           fi
           gh release view latest --json assets --jq '.assets[] | "\(.name) \(.size)"'

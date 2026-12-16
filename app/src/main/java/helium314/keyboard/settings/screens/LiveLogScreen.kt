@@ -95,7 +95,7 @@ fun LiveLogScreen(onClickBack: () -> Unit) {
             append("whisper=${KbSettings.getWhisperSetting(ctx) == WhisperSetting.ON} ")
             append("wordDelete=${KbSettings.isWordDeleteEnabled(ctx)} ")
             append("clipboard=${KbSettings.isClipboardHistoryEnabled(ctx)}\n")
-            append("autocorrect=${prefs.getBoolean(Settings.PREF_AUTO_CORRECTION, Defaults.PREF_AUTO_CORRECTION)} ")
+            append("autocorrect=removed ")
             append("suggestions=${prefs.getBoolean(Settings.PREF_SHOW_SUGGESTIONS, Defaults.PREF_SHOW_SUGGESTIONS)} ")
             append("doubleSpacePeriod=${prefs.getBoolean(Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD, Defaults.PREF_KEY_USE_DOUBLE_SPACE_PERIOD)}\n")
             append("micPermission=$mic ")

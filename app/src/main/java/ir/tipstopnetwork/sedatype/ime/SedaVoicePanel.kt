@@ -65,7 +65,12 @@ object SedaVoicePanel {
     fun isDictating(): Boolean = listening || accepting
 
     fun show(ime: LatinIME) {
-        if (panel != null) return
+        if (panel != null) {
+            // Mic key again while the panel is open but idle: start
+            // dictation right away (same auto-start as first open).
+            autoStart(ime)
+            return
+        }
         ErrLog.log(ime, "voice", "voice panel opened (mic key)")
         val decor = ime.window?.window?.decorView as? ViewGroup ?: return
         val ctx = ime
@@ -235,6 +240,25 @@ object SedaVoicePanel {
         } else if (!hasMicPermission(ime)) {
             status.text = "مجوز میکروفون لازم است — از «مرکز کنترل» مجوز بده"
         }
+        // 0.3.2 (Armin's request): the keyboard mic key starts
+        // recording/dictation immediately — no separate start tap.
+        // Guidance above stays when locked/not ready; the stop/cancel
+        // button inside the panel is unchanged.
+        autoStart(ime)
+    }
+
+    private fun autoStart(ime: LatinIME) {
+        val decision = VoiceAutoStart.decide(
+            sensitiveField = isSensitiveField(ime),
+            micPermission = hasMicPermission(ime),
+            modelsReady = modelsReady(ime),
+            alreadyListening = listening,
+            finalInFlight = accepting,
+        )
+        if (decision == VoiceAutoStart.Decision.START) {
+            ErrLog.log(ime, "voice", "auto-start source=mic-key")
+            toggleListening(ime)
+        }
     }
 
     fun hide(ime: LatinIME) {
@@ -250,12 +274,19 @@ object SedaVoicePanel {
             // nothing is displayed yet, keep accepting so the engine
             // final (words not shown yet) still commits on arrival.
             val displayed = delivery.displayedText
-            if (displayed.isNotEmpty() && !delivery.finalDelivered) {
+            val snapshot = delivery.lastNonEmptySnapshot
+            if ((displayed.isNotEmpty() || snapshot.isNotEmpty()) &&
+                !delivery.finalDelivered
+            ) {
+                // planFinal("") substitutes the last non-empty
+                // snapshot (0.3.2): an empty revision/final must
+                // never erase text the user already saw.
                 val plan = delivery.planFinal(displayed)
                 val committed = plan != null && execute(ime, plan)
                 ErrLog.log(ime, "voice",
                     "final-delivery reason=APP_SWITCH committed=$committed " +
-                    "chars=${displayed.length} source=panel-hide")
+                    "chars=${plan?.newText?.length ?: 0} " +
+                    "source=${if (displayed.isEmpty()) "last-snapshot" else "panel-hide"}")
                 accepting = false
                 currentSessionId = 0L
                 runCatching { engine?.stopListening(DictationStopReason.CANCEL) }
@@ -366,11 +397,17 @@ object SedaVoicePanel {
                     }
                     accepting = false
                     listening = false
+                    // Empty engine final (e.g. LangLock filtered a
+                    // Latin-only revision to "") commits the last
+                    // non-empty snapshot instead of erasing it.
                     val plan = delivery.planFinal(event.text)
                     val delivered = plan != null && execute(ime, plan)
+                    val fromSnapshot = event.text.isEmpty() &&
+                        (plan?.newText?.isNotEmpty() == true)
                     ErrLog.log(ime, "voice",
                         "final-delivery reason=${event.reason} committed=$delivered " +
-                        "chars=${event.text.length} source=engine-final")
+                        "chars=${plan?.newText?.length ?: 0} " +
+                        "source=${if (fromSnapshot) "last-snapshot final-empty" else "engine-final"}")
                     resetMic()
                     statusView?.text = if (delivered) {
                         "متن وارد شد ✅"
@@ -387,13 +424,16 @@ object SedaVoicePanel {
                     // once instead of swallowing what was spoken.
                     val displayed = delivery.displayedText
                     if (event.reason != DictationStopReason.CANCEL &&
-                        displayed.isNotEmpty() && !delivery.finalDelivered
+                        (displayed.isNotEmpty() ||
+                            delivery.lastNonEmptySnapshot.isNotEmpty()) &&
+                        !delivery.finalDelivered
                     ) {
                         val plan = delivery.planFinal(displayed)
                         val committed = plan != null && execute(ime, plan)
                         ErrLog.log(ime, "voice",
                             "final-delivery reason=${event.reason} committed=$committed " +
-                            "chars=${displayed.length} source=error-close")
+                            "chars=${plan?.newText?.length ?: 0} " +
+                            "source=${if (displayed.isEmpty()) "last-snapshot" else "error-close"}")
                     } else {
                         delivery.planClear()?.let { execute(ime, it) }
                     }
@@ -411,6 +451,16 @@ object SedaVoicePanel {
 
         private fun onLiveText(ime: LatinIME, text: String) {
             if (!accepting || !listening) return
+            if (text.isEmpty() && delivery.displayedText.isNotEmpty()) {
+                // 0.3.2: empty revision (LangLock filtered a
+                // Latin-only hypothesis to "") must not clear the
+                // text already shown; keep the snapshot on screen.
+                ErrLog.log(ime, "voice",
+                    "delivery guard kind=PARTIAL " +
+                    "oldChars=${delivery.displayedText.length} newChars=0 " +
+                    "action=keep-snapshot")
+                return
+            }
             val plan = delivery.planPartial(text)
             if (plan != null && !execute(ime, plan)) {
                 statusView?.text = "متن در ویرایشگر تغییر کرد؛ متن گفته‌شده یک بار ثبت می‌شود"
@@ -530,7 +580,9 @@ object SedaVoicePanel {
             while (i > 0 && cur[i - 1] in ".,!?؟،؛:…»\"')") i--
             while (i > 0 && cur[i - 1] != ' ' && cur[i - 1] != '\n') i--
             val trimmed = cur.substring(0, i).trimEnd()
-            val plan = delivery.planPartial(trimmed)
+            // User's own edit: may shrink to "" and moves the
+            // snapshot, so the deleted word cannot come back.
+            val plan = delivery.planUserEdit(trimmed)
             if (plan == null || execute(ime, plan)) {
                 // Recycle the engine segment keeping the trimmed text
                 // as frozen prefix, or the next cumulative partial

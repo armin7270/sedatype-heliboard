@@ -43,7 +43,6 @@ import helium314.keyboard.settings.preferences.SwitchPreferenceWithEmojiDictWarn
 import helium314.keyboard.latin.utils.previewDark
 import androidx.core.content.edit
 import helium314.keyboard.keyboard.internal.PopupKeySpec
-import helium314.keyboard.settings.preferences.SliderPreference
 import helium314.keyboard.settings.preferences.TextInputPreference
 
 @Composable
@@ -54,7 +53,7 @@ fun TextCorrectionScreen(
     val b = (LocalContext.current.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
     if ((b?.value ?: 0) < 0)
         Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
-    val autocorrectEnabled = prefs.getBoolean(Settings.PREF_AUTO_CORRECTION, Defaults.PREF_AUTO_CORRECTION)
+    // SedaType 0.3.2: autocorrect removed entirely; no settings for it.
     val suggestionsVisible = Settings.readToolbarMode(prefs).let { it == ToolbarMode.SUGGESTION_STRIP || it == ToolbarMode.EXPANDABLE }
     val suggestionsEnabled = suggestionsVisible && prefs.getBoolean(Settings.PREF_SHOW_SUGGESTIONS, Defaults.PREF_SHOW_SUGGESTIONS)
     val gestureEnabled = JniUtils.sHaveGestureLib && prefs.getBoolean(Settings.PREF_GESTURE_INPUT, Defaults.PREF_GESTURE_INPUT)
@@ -62,12 +61,6 @@ fun TextCorrectionScreen(
         SettingsWithoutKey.EDIT_PERSONAL_DICTIONARY,
         R.string.settings_category_correction,
         Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE,
-        Settings.PREF_AUTO_CORRECTION,
-        if (autocorrectEnabled) Settings.PREF_MORE_AUTO_CORRECTION else null,
-        if (autocorrectEnabled) Settings.PREF_AUTOCORRECT_SHORTCUTS else null,
-        if (autocorrectEnabled) Settings.PREF_AUTOCORRECT_CAPITALIZED_SUGGESTION else null,
-        if (autocorrectEnabled) Settings.PREF_AUTO_CORRECT_CONFIDENCE else null,
-        if (autocorrectEnabled) Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT else null,
         Settings.PREF_AUTO_CAP,
         R.string.settings_category_space,
         Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD,
@@ -82,8 +75,8 @@ fun TextCorrectionScreen(
         if (suggestionsEnabled && prefs.getBoolean(Settings.PREF_ALWAYS_SHOW_SUGGESTIONS, Defaults.PREF_ALWAYS_SHOW_SUGGESTIONS))
             Settings.PREF_ALWAYS_SHOW_SUGGESTIONS_EXCEPT_WEB_TEXT else null,
         if (suggestionsEnabled) Settings.PREF_CENTER_SUGGESTION_TEXT_TO_ENTER else null,
-        if (suggestionsEnabled || autocorrectEnabled) Settings.PREF_SUGGEST_EMOJIS else null,
-        if (suggestionsEnabled || autocorrectEnabled) Settings.PREF_INLINE_EMOJI_SEARCH else null,
+        if (suggestionsEnabled) Settings.PREF_SUGGEST_EMOJIS else null,
+        if (suggestionsEnabled) Settings.PREF_INLINE_EMOJI_SEARCH else null,
         Settings.PREF_KEY_USE_PERSONALIZED_DICTS,
         Settings.PREF_BIGRAM_PREDICTIONS,
         Settings.PREF_SUGGEST_PUNCTUATION,
@@ -115,45 +108,6 @@ fun createCorrectionSettings(context: Context) = listOf(
         R.string.prefs_block_potentially_offensive_title, R.string.prefs_block_potentially_offensive_summary
     ) {
         SwitchPreference(it, Defaults.PREF_BLOCK_POTENTIALLY_OFFENSIVE)
-    },
-    Setting(context, Settings.PREF_AUTO_CORRECTION,
-        R.string.autocorrect, R.string.auto_correction_summary
-    ) {
-        SwitchPreference(it, Defaults.PREF_AUTO_CORRECTION)
-    },
-    Setting(context, Settings.PREF_MORE_AUTO_CORRECTION,
-        R.string.more_autocorrect, R.string.more_autocorrect_summary
-    ) {
-        SwitchPreference(it, Defaults.PREF_MORE_AUTO_CORRECTION)
-    },
-    Setting(context, Settings.PREF_AUTOCORRECT_SHORTCUTS,
-        R.string.auto_correct_shortcuts, R.string.auto_correct_shortcuts_summary
-    ) {
-        SwitchPreference(it, Defaults.PREF_AUTOCORRECT_SHORTCUTS)
-    },
-    Setting(context, Settings.PREF_AUTOCORRECT_CAPITALIZED_SUGGESTION,
-        R.string.auto_correct_capitalized_suggestions, R.string.auto_correct_capitalized_suggestions_description
-    ) {
-        SwitchPreference(it, Defaults.PREF_AUTOCORRECT_CAPITALIZED_SUGGESTION)
-    },
-    Setting(context, Settings.PREF_AUTO_CORRECT_CONFIDENCE, R.string.auto_correction_confidence) { setting ->
-        SliderPreference(
-            name = setting.title,
-            key = setting.key,
-            default = Defaults.PREF_AUTO_CORRECT_CONFIDENCE,
-            range = 0f..1f,
-            description = {
-                val text = when (it) {
-                    in 0f..0.40f -> stringResource(R.string.auto_correction_threshold_mode_modest)
-                    in 0f..0.80f -> stringResource(R.string.auto_correction_threshold_mode_aggressive)
-                    else -> stringResource(R.string.auto_correction_threshold_mode_very_aggressive)
-                }
-                "${(it * 1000).toInt().toFloat() / 1000} ($text)"
-            }
-        )
-    },
-    Setting(context, Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, R.string.backspace_reverts_autocorrect) {
-        SwitchPreference(it, Defaults.PREF_BACKSPACE_REVERTS_AUTOCORRECT)
     },
     Setting(context, Settings.PREF_AUTO_CAP,
         R.string.auto_cap, R.string.auto_cap_summary

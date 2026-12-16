@@ -61,6 +61,14 @@ object AppUpdateLogic {
 
     fun isUpdateAvailable(remote: RemoteVersion, installedVersionCode: Long): Boolean =
         remote.versionCode > installedVersionCode
+
+    /** Auto-check at most every 6 hours (0.3.2): the 0.3.1 log
+     *  showed four checks within a minute, one per control-center
+     *  open. The manual button always checks. */
+    const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
+
+    fun shouldAutoCheck(lastCheckMs: Long, nowMs: Long): Boolean =
+        lastCheckMs <= 0L || nowMs - lastCheckMs >= AUTO_CHECK_INTERVAL_MS
 }
 
 object AppUpdater {
@@ -78,6 +86,35 @@ object AppUpdater {
 
     fun installedVersionName(ctx: Context): String =
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?"
+
+    // --- Auto-check throttle cache (0.3.2) -------------------------
+    private fun cachePrefs(ctx: Context) =
+        ctx.getSharedPreferences("sedatype_update", Context.MODE_PRIVATE)
+
+    fun lastAutoCheckMs(ctx: Context): Long =
+        cachePrefs(ctx).getLong("last_check_ms", 0L)
+
+    fun cachedRemote(ctx: Context): RemoteVersion? {
+        val p = cachePrefs(ctx)
+        val code = p.getLong("remote_code", 0L)
+        val name = p.getString("remote_name", null)
+        if (code <= 0 || name.isNullOrEmpty()) return null
+        return RemoteVersion(
+            code, name,
+            p.getString("remote_sha256", null),
+            p.getLong("remote_size", -1L).takeIf { it > 0 },
+        )
+    }
+
+    fun saveCheckResult(ctx: Context, remote: RemoteVersion) {
+        cachePrefs(ctx).edit()
+            .putLong("last_check_ms", System.currentTimeMillis())
+            .putLong("remote_code", remote.versionCode)
+            .putString("remote_name", remote.versionName)
+            .putString("remote_sha256", remote.sha256)
+            .putLong("remote_size", remote.apkSize ?: -1L)
+            .apply()
+    }
 
     /** Blocking; call on IO. Failure is a Result, never a crash. */
     fun check(): Result<RemoteVersion> = runCatching {

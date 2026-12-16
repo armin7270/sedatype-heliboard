@@ -327,8 +327,10 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     }
 
     public void toggleAutoCorrect() {
-        final boolean oldValue = mPrefs.getBoolean(PREF_AUTO_CORRECTION, Defaults.PREF_AUTO_CORRECTION);
-        mPrefs.edit().putBoolean(Settings.PREF_AUTO_CORRECTION, !oldValue).apply();
+        // SedaType 0.3.2: autocorrect is removed; the toolbar key
+        // (if a saved layout still has it) is a no-op and the stored
+        // preference is forced off so nothing can re-enable it.
+        mPrefs.edit().putBoolean(Settings.PREF_AUTO_CORRECTION, false).apply();
     }
 
     public static boolean readGestureDynamicPreviewEnabled(final SharedPreferences prefs) {

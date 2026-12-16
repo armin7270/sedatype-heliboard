@@ -135,11 +135,30 @@ fun ControlCenterScreen(
             result.onSuccess { remote ->
                 updateChecked = true
                 updateRemote = remote
+                AppUpdater.saveCheckResult(ctx, remote)
                 ErrLog.log(ctx, "update",
                     "check ok remote=${remote.versionName} code=${remote.versionCode} installed=$installedCode")
             }.onFailure {
                 updateCheckFailed = true
                 ErrLog.log(ctx, "update", "check failed: ${it.message}")
+            }
+        }
+    }
+
+    // Auto-check is throttled (0.3.2): at most every 6 hours; the
+    // cached result is shown meanwhile. Manual button always checks.
+    fun autoCheckUpdate() {
+        if (AppUpdateLogic.shouldAutoCheck(
+                AppUpdater.lastAutoCheckMs(ctx), System.currentTimeMillis())
+        ) {
+            checkUpdate()
+        } else {
+            AppUpdater.cachedRemote(ctx)?.let { remote ->
+                updateRemote = remote
+                updateChecked = true
+                ErrLog.log(ctx, "update",
+                    "check throttled cached remote=${remote.versionName} " +
+                    "code=${remote.versionCode} installed=$installedCode")
             }
         }
     }
@@ -181,7 +200,7 @@ fun ControlCenterScreen(
         }
     }
 
-    LaunchedEffect(Unit) { checkUpdate() }
+    LaunchedEffect(Unit) { autoCheckUpdate() }
 
     var testStatus by remember { mutableStateOf<String?>(null) }
     var testListening by remember { mutableStateOf(false) }
@@ -471,14 +490,9 @@ fun ControlCenterScreen(
                     description = "نمایش کلمه‌های پیشنهادی در نوار بالا؛ متن تایپی را عوض نمی‌کند",
                     onCheckedChange = { on -> ErrLog.log(ctx, "settings", "suggestions=$on") }
                 )
-                SwitchPreference(
-                    name = "تصحیح خودکار هنگام تایپ",
-                    key = Settings.PREF_AUTO_CORRECTION,
-                    default = Defaults.PREF_AUTO_CORRECTION,
-                    description = "پیش‌فرض خاموش است تا دقیقاً همان حروفی که می‌زنی تایپ شود. " +
-                        "روشنش کنی ممکن است کلمه سالم را هم عوض کند.",
-                    onCheckedChange = { on -> ErrLog.log(ctx, "settings", "autocorrect=$on") }
-                )
+                // Autocorrect removed entirely in 0.3.2 (does not
+                // suit Persian); suggestions above stay, text is
+                // never changed automatically.
                 SwitchPreference(
                     name = "لرزش کلیدها",
                     key = Settings.PREF_VIBRATE_ON,
@@ -491,7 +505,7 @@ fun ControlCenterScreen(
                 )
                 Preference(
                     name = "دیکشنری فارسی داخل برنامه است",
-                    description = "پیشنهاد کلمه و تصحیح خودکار آفلاین کار می‌کنند، دانلود لازم نیست",
+                    description = "پیشنهاد کلمه آفلاین کار می‌کند، دانلود لازم نیست؛ تصحیح خودکار حذف شده و متن تایپی عوض نمی‌شود",
                     onClick = { },
                 )
 

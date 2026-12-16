@@ -54,6 +54,19 @@ class AppUpdateTest {
     }
 
     @Test
+    fun autoCheckThrottledToSixHours() {
+        val hour = 60L * 60L * 1000L
+        val now = 1_000_000_000_000L
+        // Never checked -> check. Checked a minute ago (the 0.3.1
+        // log had four checks in a minute) -> throttled.
+        assertTrue(AppUpdateLogic.shouldAutoCheck(0L, now))
+        assertFalse(AppUpdateLogic.shouldAutoCheck(now - 60_000L, now))
+        assertFalse(AppUpdateLogic.shouldAutoCheck(now - 5 * hour, now))
+        assertTrue(AppUpdateLogic.shouldAutoCheck(now - 6 * hour, now))
+        assertTrue(AppUpdateLogic.shouldAutoCheck(now - 24 * hour, now))
+    }
+
+    @Test
     fun officialReleaseUrlsOnly() {
         assertTrue(AppUpdateLogic.VERSION_URL.startsWith(
             "https://github.com/armin7270/sedatype-heliboard/releases/download/latest/"))
