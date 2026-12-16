@@ -367,11 +367,11 @@ class VoiceTextDeliveryTest {
         val e = HostileEditor()
         deliver(d, e, d.planPartial("متن صوتی"))
         deliver(d, e, d.planFinal("متن صوتی"))
-        e.text += " دستی" // user keeps typing manually
+        e.text += " دستی " // user keeps typing manually
         assertNull(d.planPartial("متن صوتی دیررس"))
         assertNull(d.planFinal("متن صوتی دیررس"))
         assertNull(d.planClear())
-        assertEquals("متن صوتی دستی", e.text)
+        assertEquals("متن صوتی دستی ", e.text)
         // A fresh session starts from a clean baseline and its
         // partial replaces only its own text, not the manual text.
         d.reset()
