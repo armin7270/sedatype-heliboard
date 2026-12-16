@@ -483,16 +483,11 @@ fun ControlCenterScreen(
                         ErrLog.log(ctx, "settings", "clipboardHistory=$on")
                     }
                 )
-                SwitchPreference(
-                    name = "پیشنهاد کلمه",
-                    key = Settings.PREF_SHOW_SUGGESTIONS,
-                    default = Defaults.PREF_SHOW_SUGGESTIONS,
-                    description = "نمایش کلمه‌های پیشنهادی در نوار بالا؛ متن تایپی را عوض نمی‌کند",
-                    onCheckedChange = { on -> ErrLog.log(ctx, "settings", "suggestions=$on") }
-                )
-                // Autocorrect removed entirely in 0.3.2 (does not
-                // suit Persian); suggestions above stay, text is
-                // never changed automatically.
+                // Autocorrect AND word suggestions removed entirely
+                // in 0.3.2: no switches, permanently off, stored
+                // preferences ignored. Text is never changed
+                // automatically; speech correction lives only in
+                // the dictation engine/contract.
                 SwitchPreference(
                     name = "لرزش کلیدها",
                     key = Settings.PREF_VIBRATE_ON,
@@ -505,7 +500,7 @@ fun ControlCenterScreen(
                 )
                 Preference(
                     name = "دیکشنری فارسی داخل برنامه است",
-                    description = "پیشنهاد کلمه آفلاین کار می‌کند، دانلود لازم نیست؛ تصحیح خودکار حذف شده و متن تایپی عوض نمی‌شود",
+                    description = "تصحیح خودکار و پیشنهاد کلمه حذف شده‌اند؛ دقیقاً همان حروفی که می‌زنی تایپ می‌شود",
                     onClick = { },
                 )
 
