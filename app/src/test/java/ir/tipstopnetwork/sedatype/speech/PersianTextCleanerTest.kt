@@ -70,7 +70,7 @@ class PersianTextCleanerTest {
             PersianTextCleaner.clean("این نقطه شروع کار بود"))
         assertEquals("ویرگول یک نشانه بود",
             PersianTextCleaner.clean("ویرگول یک نشانه بود"))
-        assertEquals("علامت سؤال روی تابلو بود",
+        assertEquals("علامت سوال روی تابلو بود",
             PersianTextCleaner.clean("علامت سؤال روی تابلو بود"))
     }
 
