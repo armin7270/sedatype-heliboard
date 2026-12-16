@@ -29,6 +29,16 @@ class VoiceTextDelivery {
         val kind: Kind,
         /** True when the user themselves edited (word delete). */
         val userEdit: Boolean = false,
+        /**
+         * True when the engine final was SHORTER than the displayed
+         * text and the fuller displayed text was kept instead
+         * (0.3.4 device log: partials showed 98 chars, the engine
+         * final carried only the 61-char committed prefix — the
+         * open tail was missing — and append_final re-inserted it).
+         */
+        val keptDisplayedOverShorterFinal: Boolean = false,
+        /** Engine-final char count before the keep rule (-1 = n/a). */
+        val engineFinalChars: Int = -1,
     )
 
     /** Text currently shown in the editor for this dictation session. */
@@ -50,10 +60,26 @@ class VoiceTextDelivery {
     var finalDelivered: Boolean = false
         private set
 
+    /**
+     * 0.3.4: the user sent the message while dictation was still
+     * active (field cleared under us). The session is closed for
+     * good: a late partial/final of THIS session must never put
+     * the sent text back into the field. Only reset() (a fresh
+     * session) reopens delivery.
+     */
+    var closedAfterSend: Boolean = false
+        private set
+
     fun reset() {
         displayedText = ""
         lastNonEmptySnapshot = ""
         finalDelivered = false
+        closedAfterSend = false
+    }
+
+    /** Send-while-dictating: close this session, commit nothing more. */
+    fun closeAfterSend() {
+        closedAfterSend = true
     }
 
     /**
@@ -62,7 +88,7 @@ class VoiceTextDelivery {
      * [lastNonEmptySnapshot]); it is dropped and the snapshot stays.
      */
     fun planPartial(text: String): Plan? {
-        if (finalDelivered) return null
+        if (finalDelivered || closedAfterSend) return null
         if (text.isEmpty() && displayedText.isNotEmpty()) return null
         if (text == displayedText) return null
         return Plan(displayedText, text, commit = false, kind = Kind.PARTIAL)
@@ -75,7 +101,7 @@ class VoiceTextDelivery {
      * resurrect a word the user deleted.
      */
     fun planUserEdit(text: String): Plan? {
-        if (finalDelivered) return null
+        if (finalDelivered || closedAfterSend) return null
         if (text == displayedText) return null
         return Plan(displayedText, text, commit = false, kind = Kind.PARTIAL,
             userEdit = true)
@@ -85,16 +111,38 @@ class VoiceTextDelivery {
      * Final -> replace the live partial and commit exactly once. An
      * empty final with a non-empty snapshot commits the snapshot
      * instead of erasing what the user already saw.
+     *
+     * 0.3.4 hard rule (device log 18:20): the engine final is only
+     * the committed prefix (SpeechEngine finalText = committed,
+     * open tail excluded), so it can be SHORTER than the displayed
+     * committed+tail text. A shorter final — prefix, tail segment,
+     * or any shorter revision without a contractual confidence
+     * signal, which the contract does not carry — NEVER cuts the
+     * fuller displayed text and never re-appends a segment of it:
+     * the displayed text commits exactly once instead. A final at
+     * least as long as the displayed text is a genuine full
+     * revision/extension and replaces it as before.
      */
     fun planFinal(text: String): Plan? {
-        if (finalDelivered) return null
-        val effective = if (text.isEmpty()) lastNonEmptySnapshot else text
-        return Plan(displayedText, effective, commit = true, kind = Kind.FINAL)
+        if (finalDelivered || closedAfterSend) return null
+        val shown = displayedText.ifEmpty { lastNonEmptySnapshot }
+        val shorter = text.isNotEmpty() && shown.isNotEmpty() &&
+            text.length < shown.length
+        val effective = when {
+            text.isEmpty() -> lastNonEmptySnapshot
+            shorter -> shown
+            else -> text
+        }
+        return Plan(
+            displayedText, effective, commit = true, kind = Kind.FINAL,
+            keptDisplayedOverShorterFinal = shorter,
+            engineFinalChars = text.length,
+        )
     }
 
     /** Cancel/error -> remove the live partial, commit nothing. */
     fun planClear(): Plan? {
-        if (finalDelivered || displayedText.isEmpty()) return null
+        if (finalDelivered || closedAfterSend || displayedText.isEmpty()) return null
         return Plan(displayedText, "", commit = false, kind = Kind.CLEAR)
     }
 
@@ -153,7 +201,7 @@ object DeliveryGuard {
 
     enum class Action {
         EXACT_REPLACE, APPEND_FINAL, DROP_FIELD_CHANGED,
-        DROP_SENSITIVE, DROP_MISMATCH,
+        DROP_SENSITIVE, DROP_MISMATCH, DROP_SENT_OR_CLEARED,
     }
 
     fun decide(
@@ -164,6 +212,15 @@ object DeliveryGuard {
         after: String?,
         sameField: Boolean,
         sensitive: Boolean,
+        /**
+         * 0.3.4: append-rescue is only for an APP_SWITCH final
+         * whose composing span the app switch finished. A final
+         * arriving while the user is still in the field (BUTTON /
+         * SILENCE) with the displayed text gone means the message
+         * was sent or the field cleared — appending would put the
+         * sent text back, so it drops instead.
+         */
+        appendFinalAllowed: Boolean = true,
     ): Action {
         if (sensitive && kind != VoiceTextDelivery.Kind.CLEAR) {
             return Action.DROP_SENSITIVE
@@ -181,7 +238,8 @@ object DeliveryGuard {
                 (fold(afterText).startsWith(fold(oldText)) ||
                     (newText.isNotEmpty() && fold(afterText).startsWith(fold(newText))))
             if (before.isNullOrEmpty() && !oldAfterCursor) {
-                return Action.APPEND_FINAL
+                return if (appendFinalAllowed) Action.APPEND_FINAL
+                else Action.DROP_SENT_OR_CLEARED
             }
         }
         return Action.DROP_MISMATCH
@@ -200,4 +258,27 @@ object DeliveryGuard {
             }
         )
     }
+}
+
+/**
+ * Pure send-while-dictating detection (0.3.4, Armin's report:
+ * «پیام رو فرستادم، پایان ضبط رو زدم، دوباره پیام نمایان شد»).
+ * Sending from the app's own send button clears the field under
+ * the still-listening session: selection collapses to 0 and the
+ * composing span disappears. Our own partial writes keep a
+ * composing span and the cursor at its end, and an app finishing
+ * composing leaves the cursor after the text — neither matches.
+ * Only a session that actually showed text can be send-closed.
+ */
+object SendClose {
+    fun isSendClear(
+        displayedChars: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        composingSpanStart: Int,
+        composingSpanEnd: Int,
+    ): Boolean =
+        displayedChars > 0 &&
+            newSelStart == 0 && newSelEnd == 0 &&
+            composingSpanStart < 0 && composingSpanEnd < 0
 }

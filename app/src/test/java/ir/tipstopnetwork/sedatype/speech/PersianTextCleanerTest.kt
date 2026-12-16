@@ -40,6 +40,56 @@ class PersianTextCleanerTest {
     }
 
     @Test
+    fun branch3ZwnjPrefixesAndPluralSuffixes() {
+        assertEquals("نمی${zwnj}روم خانه${zwnj}ها",
+            PersianTextCleaner.clean("نمی روم خانه ها"))
+        assertEquals("کتاب${zwnj}های من",
+            PersianTextCleaner.clean("کتاب های من"))
+    }
+
+    @Test
+    fun branch3SpokenPunctuationAtEndAndMarked() {
+        // Command at the very end of the final converts.
+        assertEquals("تمام شد.",
+            PersianTextCleaner.clean("تمام شد نقطه"))
+        assertEquals("حالت چطوره؟",
+            PersianTextCleaner.clean("حالت چطوره علامت سؤال"))
+        assertEquals("چه خبره!",
+            PersianTextCleaner.clean("چه خبره علامت تعجب"))
+        assertEquals("سلام،",
+            PersianTextCleaner.clean("سلام ویرگول"))
+        // Command carrying its own mark mid-final converts too.
+        assertEquals("تمام شد. حالا برو",
+            PersianTextCleaner.clean("تمام شد نقطه. حالا برو"))
+    }
+
+    @Test
+    fun branch3SpokenWordsMidSentenceStayOrdinary() {
+        // Negative: bare «نقطه»/«ویرگول» mid-sentence is a word.
+        assertEquals("این نقطه شروع است",
+            PersianTextCleaner.clean("این نقطه شروع است"))
+        assertEquals("ویرگول یک نشانه است",
+            PersianTextCleaner.clean("ویرگول یک نشانه است"))
+        assertEquals("علامت سؤال روی تابلو بود",
+            PersianTextCleaner.clean("علامت سؤال روی تابلو بود"))
+    }
+
+    @Test
+    fun branch3PersianDigitsAndTechnicalTokensUntouched() {
+        assertEquals("ساعت ۵ و ۳۰ دقیقه",
+            PersianTextCleaner.clean("ساعت 5 و 30 دقیقه"))
+        assertEquals("سال ۱۴۰۵",
+            PersianTextCleaner.clean("سال 1405"))
+        // Negative: link / version / technical tokens keep Latin digits.
+        assertEquals("لینک example.com/a1",
+            PersianTextCleaner.clean("لینک example.com/a1"))
+        assertEquals("نسخه 0.3.4",
+            PersianTextCleaner.clean("نسخه 0.3.4"))
+        assertEquals("کد v2",
+            PersianTextCleaner.clean("کد v2"))
+    }
+
+    @Test
     fun blankStaysBlank() {
         assertEquals("", PersianTextCleaner.clean("   "))
     }

@@ -11,6 +11,16 @@ package ir.tipstopnetwork.sedatype.speech
  * cloud — when a rule is unsure, the text is untouched, and nothing
  * ever joins across a punctuation boundary. Runs once per final, so it
  * is allocation-light: a couple of linear passes, no regex.
+ *
+ * Branch 3 first slice (0.3.4, «متن زنده به سبک تلگرام»): spoken
+ * punctuation commands and Persian digits, final text only, inside
+ * the dictation contract — never keyboard autocorrect (removed),
+ * no lexicon/Shenava/voting. Spoken marks convert ONLY where the
+ * command reading is unambiguous: at the very end of the final, or
+ * carrying its own punctuation («تمام نقطه. حالا…»). A bare «نقطه»
+ * mid-sentence is an ordinary word and stays («این نقطه شروع است»).
+ * Latin digits become real Persian digits (U+06F0–U+06F9) except in
+ * technical tokens (letters, links, versions like 0.3.4).
  */
 object PersianTextCleaner {
 
@@ -94,6 +104,31 @@ object PersianTextCleaner {
                     stats.zwnj++
                     i++ // consumed the next token too
                 }
+                // Spoken punctuation command (branch 3): converts
+                // only at the end of the final or when the command
+                // token carries its own mark; a bare mid-sentence
+                // «نقطه»/«ویرگول» is an ordinary word, untouched.
+                spokenMark(core, punct, i == cores.lastIndex) != null &&
+                    outCores.isNotEmpty() && outPuncts.last().isEmpty() -> {
+                    val mark = spokenMark(core, punct, i == cores.lastIndex)!!
+                    val last = outCores.lastIndex
+                    outPuncts[last] = mark
+                    stats.spokenPunct++
+                }
+                // «علامت سؤال» / «علامت تعجب» two-token commands,
+                // same conservative positions as above.
+                core == "علامت" && punct.isEmpty() &&
+                    i + 1 < cores.size &&
+                    spokenMark("علامت " + cores[i + 1], puncts[i + 1],
+                        i + 1 == cores.lastIndex) != null &&
+                    outCores.isNotEmpty() && outPuncts.last().isEmpty() -> {
+                    val mark = spokenMark("علامت " + cores[i + 1],
+                        puncts[i + 1], i + 1 == cores.lastIndex)!!
+                    val last = outCores.lastIndex
+                    outPuncts[last] = mark
+                    stats.spokenPunct++
+                    i++ // consumed «سؤال»/«تعجب» too
+                }
                 // Suffix (ها، تر، است…) → join backward with ZWNJ.
                 core in SUFFIXES && outCores.isNotEmpty() &&
                     outPuncts.last().isEmpty() -> {
@@ -113,7 +148,7 @@ object PersianTextCleaner {
         val out = StringBuilder(norm.length)
         for (j in outCores.indices) {
             if (j > 0) out.append(' ')
-            out.append(outCores[j])
+            out.append(persianDigits(outCores[j]))
             out.append(outPuncts[j])
         }
         // Final stage (v0.9.2): segment-end punctuation fix. Runs
@@ -154,13 +189,52 @@ object PersianTextCleaner {
         @Volatile var strips: Int = 0
         /** ZWNJ joins applied by [clean]. */
         @Volatile var zwnj: Int = 0
-        fun any(): Boolean = questions > 0 || exclamations > 0 || strips > 0 || zwnj > 0
+        /** Spoken punctuation commands converted by [clean]. */
+        @Volatile var spokenPunct: Int = 0
+        fun any(): Boolean = questions > 0 || exclamations > 0 || strips > 0 ||
+            zwnj > 0 || spokenPunct > 0
         override fun toString(): String =
-            "q=$questions ex=$exclamations strip=$strips zwnj=$zwnj"
+            "q=$questions ex=$exclamations strip=$strips zwnj=$zwnj sp=$spokenPunct"
     }
 
     @Volatile var lastPunctStats: PunctStats = PunctStats()
         private set
+
+    /**
+     * Spoken punctuation command -> mark, or null when [core] is not
+     * a command in a safe position. Safe = last token of the final,
+     * or the command carries its own punctuation («نقطه.»). «ویرگول»
+     * at the end still converts to «،» (the user asked for it).
+     */
+    private fun spokenMark(core: String, punct: String, isLast: Boolean): String? {
+        val mark = when (core) {
+            "نقطه" -> "."
+            "ویرگول" -> "،"
+            "علامت سؤال", "علامت سوال" -> "؟"
+            "علامت تعجب" -> "!"
+            else -> return null
+        }
+        return if (isLast || punct.isNotEmpty()) mark else null
+    }
+
+    /**
+     * Latin digits -> real Persian digits (U+06F0–U+06F9), final
+     * text only. Technical tokens stay untouched: anything with a
+     * Latin letter, link/code characters, or a version shape
+     * (digit.digit.digit…). A single decimal keeps its dot.
+     */
+    private fun persianDigits(core: String): String {
+        if (core.none { it in '0'..'9' }) return core
+        if (core.any { it in 'a'..'z' || it in 'A'..'Z' || it in ":@#_/\\" }) {
+            return core
+        }
+        if (core.count { it == '.' } >= 2) return core // version 0.3.4
+        return buildString(core.length) {
+            for (ch in core) {
+                append(if (ch in '0'..'9') '۰' + (ch - '0') else ch)
+            }
+        }
+    }
 
     private val QUESTION_WORDS = setOf(
         "چی", "چیه", "چرا", "چطور", "چطوری", "کی", "کیه", "کجا",

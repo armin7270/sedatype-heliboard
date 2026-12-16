@@ -235,6 +235,76 @@ class VoiceTextDeliveryTest {
     }
 
     @Test
+    fun shorterFinalKeepsFullerDisplayedTextOnce() {
+        // 0.3.4 device log 18:20 exactly: partials grew to 98 chars,
+        // the engine final carried only the 61-char committed
+        // prefix (open tail missing). The fuller displayed text
+        // must commit exactly once — no cut, no segment re-append.
+        val displayed = "خ".repeat(61) + " " + "د".repeat(36)
+        assertEquals(98, displayed.length)
+        val d = VoiceTextDelivery()
+        val e = HostileEditor()
+        deliver(d, e, d.planPartial("خ".repeat(25)))
+        deliver(d, e, d.planPartial(displayed))
+        val plan = d.planFinal("خ".repeat(61))
+        assertEquals(true, plan!!.keptDisplayedOverShorterFinal)
+        assertEquals(61, plan.engineFinalChars)
+        assertEquals(displayed, plan.newText)
+        assertEquals(true, deliver(d, e, plan))
+        assertEquals(displayed, e.text)
+        // After send: nothing of this session can come back.
+        e.text = ""
+        assertNull(d.planFinal("خ".repeat(61)))
+        assertNull(d.planPartial(displayed))
+        assertEquals("", e.text)
+    }
+
+    @Test
+    fun sendWhileDictatingClosesSessionAndLateFinalDrops() {
+        // Armin 18:21: sent the message mid-recording, then pressed
+        // stop and the message reappeared. Send-clear closes the
+        // session; the late final/partial write nothing.
+        val d = VoiceTextDelivery()
+        val e = HostileEditor()
+        deliver(d, e, d.planPartial("پیام گفته شده"))
+        // App send button: field cleared, selection 0, no composing.
+        assertEquals(true, SendClose.isSendClear(
+            d.displayedText.length, 0, 0, -1, -1))
+        // Our own partial write never looks like a send-clear.
+        assertEquals(false, SendClose.isSendClear(13, 13, 13, 0, 13))
+        // App finishing composing (cursor after text) is not a send.
+        assertEquals(false, SendClose.isSendClear(13, 13, 13, -1, -1))
+        e.text = "" // sent
+        d.closeAfterSend()
+        assertNull(d.planFinal("پیام گفته شده"))
+        assertNull(d.planPartial("پیام گفته شده ادامه"))
+        assertNull(d.planClear())
+        assertEquals("", e.text)
+        // Guard backstop: a BUTTON final with the text gone drops
+        // instead of append-resurrecting it; APP_SWITCH may rescue.
+        assertEquals(
+            DeliveryGuard.Action.DROP_SENT_OR_CLEARED,
+            DeliveryGuard.decide(
+                VoiceTextDelivery.Kind.FINAL, "پیام", "پیام",
+                before = "", after = "", sameField = true,
+                sensitive = false, appendFinalAllowed = false,
+            )
+        )
+        assertEquals(
+            DeliveryGuard.Action.APPEND_FINAL,
+            DeliveryGuard.decide(
+                VoiceTextDelivery.Kind.FINAL, "پیام", "پیام",
+                before = "", after = "", sameField = true,
+                sensitive = false, appendFinalAllowed = true,
+            )
+        )
+        // A fresh session after send starts clean.
+        d.reset()
+        deliver(d, e, d.planPartial("پیام تازه"))
+        assertEquals("پیام تازه", e.text)
+    }
+
+    @Test
     fun guardDropsFinalIntoChangedOrSensitiveField() {
         assertEquals(
             DeliveryGuard.Action.DROP_FIELD_CHANGED,

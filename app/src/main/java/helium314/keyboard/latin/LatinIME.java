@@ -982,9 +982,15 @@ public class LatinIME extends InputMethodService implements
         // we want to show suggestions anyway.
         SettingsValues settingsValues = mSettings.getCurrent();
         // SedaType: selection updates caused by voice partials must not
-        // reset input state / restart suggestions mid-dictation.
-        if (ir.tipstopnetwork.sedatype.ime.SedaVoicePanel.INSTANCE.isDictating())
+        // reset input state / restart suggestions mid-dictation. But a
+        // send-while-dictating clears the field under the live session
+        // (selection 0, no composing span): the panel closes the
+        // session there so a late final cannot resurrect sent text.
+        if (ir.tipstopnetwork.sedatype.ime.SedaVoicePanel.INSTANCE.isDictating()) {
+            ir.tipstopnetwork.sedatype.ime.SedaVoicePanel.INSTANCE.onSelectionChanged(
+                    this, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
             return;
+        }
         if (isInputViewShown()
                 && mInputLogic.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 composingSpanStart, composingSpanEnd, settingsValues)) {

@@ -64,6 +64,39 @@ object SedaVoicePanel {
     /** True while a dictation session owns the editor text. */
     fun isDictating(): Boolean = listening || accepting
 
+    /**
+     * 0.3.4: the user sent the message mid-dictation (the app
+     * cleared the field under the live session). Close the session
+     * safely right here: delivery refuses every late partial/final
+     * of this session, the engine is cancelled, and pressing stop
+     * afterwards cannot bring the sent text back.
+     */
+    fun onSelectionChanged(
+        ime: LatinIME,
+        newSelStart: Int,
+        newSelEnd: Int,
+        composingSpanStart: Int,
+        composingSpanEnd: Int,
+    ) {
+        if (!isDictating()) return
+        if (!SendClose.isSendClear(
+                delivery.displayedText.length,
+                newSelStart, newSelEnd, composingSpanStart, composingSpanEnd,
+            )
+        ) return
+        ErrLog.log(ime, "voice",
+            "send-close displayedChars=${delivery.displayedText.length} " +
+            "action=close-session drop-late-final")
+        delivery.closeAfterSend()
+        accepting = false
+        listening = false
+        stopRequested = false
+        currentSessionId = 0L
+        runCatching { engine?.stopListening(DictationStopReason.CANCEL) }
+        resetMic()
+        statusView?.text = "پیام ارسال شد؛ ضبط بسته شد ✅"
+    }
+
     fun show(ime: LatinIME) {
         if (panel != null) {
             // Mic key again while the panel is open but idle: start
@@ -399,15 +432,36 @@ object SedaVoicePanel {
                     listening = false
                     // Empty engine final (e.g. LangLock filtered a
                     // Latin-only revision to "") commits the last
-                    // non-empty snapshot instead of erasing it.
+                    // non-empty snapshot instead of erasing it. A
+                    // final SHORTER than the displayed text (only
+                    // the committed prefix, tail missing) keeps the
+                    // fuller displayed text (planFinal, 0.3.4).
                     val plan = delivery.planFinal(event.text)
-                    val delivered = plan != null && execute(ime, plan)
+                    if (plan?.keptDisplayedOverShorterFinal == true) {
+                        ErrLog.log(ime, "voice",
+                            "final-shorter keep-displayed " +
+                            "displayedChars=${plan.newText.length} " +
+                            "finalChars=${plan.engineFinalChars}")
+                    }
+                    // Append-rescue only for APP_SWITCH finals; a
+                    // BUTTON/SILENCE final with the text gone means
+                    // sent/cleared — never put it back (0.3.4).
+                    val delivered = plan != null && execute(
+                        ime, plan,
+                        appendFinalAllowed =
+                            event.reason == DictationStopReason.APP_SWITCH,
+                    )
                     val fromSnapshot = event.text.isEmpty() &&
                         (plan?.newText?.isNotEmpty() == true)
                     ErrLog.log(ime, "voice",
                         "final-delivery reason=${event.reason} committed=$delivered " +
                         "chars=${plan?.newText?.length ?: 0} " +
-                        "source=${if (fromSnapshot) "last-snapshot final-empty" else "engine-final"}")
+                        "source=${when {
+                            fromSnapshot -> "last-snapshot final-empty"
+                            plan?.keptDisplayedOverShorterFinal == true ->
+                                "keep-displayed final-shorter"
+                            else -> "engine-final"
+                        }}")
                     resetMic()
                     statusView?.text = if (delivered) {
                         "متن وارد شد ✅"
@@ -500,7 +554,11 @@ object SedaVoicePanel {
      * sitting after the cursor drops the write with a clear log line.
      * Partials never append blindly.
      */
-    private fun execute(ime: LatinIME, plan: VoiceTextDelivery.Plan): Boolean {
+    private fun execute(
+        ime: LatinIME,
+        plan: VoiceTextDelivery.Plan,
+        appendFinalAllowed: Boolean = true,
+    ): Boolean {
         val ic = ime.currentInputConnection ?: run {
             ErrLog.log(ime, "voice",
                 "delivery guard kind=${plan.kind} oldChars=${plan.oldText.length} " +
@@ -522,6 +580,7 @@ object SedaVoicePanel {
             after = after,
             sameField = sameField,
             sensitive = isSensitiveField(ime),
+            appendFinalAllowed = appendFinalAllowed,
         )
         if (action != DeliveryGuard.Action.EXACT_REPLACE &&
             action != DeliveryGuard.Action.APPEND_FINAL
