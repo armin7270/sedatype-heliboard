@@ -358,6 +358,30 @@ class VoiceTextDeliveryTest {
     }
 
     @Test
+    fun manualTypingAfterDictationUntouchedByLateEvents() {
+        // Armin 0.3.4: manual typing after dictation went haywire
+        // (self-deleting/adding). Delivery side of the separation:
+        // after the final, no late partial/final/clear of that
+        // session may touch the field again; manual text stands.
+        val d = VoiceTextDelivery()
+        val e = HostileEditor()
+        deliver(d, e, d.planPartial("متن صوتی"))
+        deliver(d, e, d.planFinal("متن صوتی"))
+        e.text += " دستی" // user keeps typing manually
+        assertNull(d.planPartial("متن صوتی دیررس"))
+        assertNull(d.planFinal("متن صوتی دیررس"))
+        assertNull(d.planClear())
+        assertEquals("متن صوتی دستی", e.text)
+        // A fresh session starts from a clean baseline and its
+        // partial replaces only its own text, not the manual text.
+        d.reset()
+        deliver(d, e, d.planPartial("نشست تازه"))
+        assertEquals("متن صوتی دستی نشست تازه", e.text)
+        deliver(d, e, d.planFinal("نشست تازه"))
+        assertEquals("متن صوتی دستی نشست تازه", e.text)
+    }
+
+    @Test
     fun guardDropsFinalIntoChangedOrSensitiveField() {
         assertEquals(
             DeliveryGuard.Action.DROP_FIELD_CHANGED,

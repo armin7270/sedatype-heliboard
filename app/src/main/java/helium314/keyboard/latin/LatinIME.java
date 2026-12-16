@@ -1250,6 +1250,16 @@ public class LatinIME extends InputMethodService implements
         mSubtypeState.switchSubtype(mRichImm);
     }
 
+    // SedaType 0.3.5: voice delivery writes through the raw
+    // InputConnection, bypassing InputLogic, so its composing-word
+    // state goes stale during dictation. When a voice session ends
+    // (final, panel hide, send-close, error), reset that state and
+    // finish any composing span so manual typing starts clean and
+    // calm, fully separate from the voice path.
+    public void sedaVoiceSessionEnded() {
+        mInputLogic.finishInput();
+    }
+
     // Implementation of {@link SuggestionStripView.Listener}.
     @Override
     public void onCodeInput(final int codePoint, final int x, final int y, final boolean isKeyRepeat) {
@@ -1264,6 +1274,7 @@ public class LatinIME extends InputMethodService implements
             ir.tipstopnetwork.sedatype.ime.SedaVoicePanel.INSTANCE.show(this);
             return;
         }
+        ir.tipstopnetwork.sedatype.ime.SedaVoicePanel.INSTANCE.onManualKey(this);
         InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);

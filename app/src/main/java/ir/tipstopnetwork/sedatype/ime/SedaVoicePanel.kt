@@ -58,6 +58,33 @@ object SedaVoicePanel {
     private var waveView: WaveformView? = null
     private var chipView: TextView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Armed when a voice session ends; the first manual key after
+    // it is logged once (positions/state only, never text) so the
+    // device log shows manual typing resuming on a clean field.
+    private var manualKeyLogArmed = false
+
+    fun onManualKey(ime: LatinIME) {
+        if (!manualKeyLogArmed) return
+        manualKeyLogArmed = false
+        ErrLog.log(ime, "voice",
+            "manual-key-after-voice dictating=${isDictating()} " +
+            "finalDelivered=${delivery.finalDelivered} " +
+            "closedAfterSend=${delivery.closedAfterSend}")
+    }
+
+    /**
+     * 0.3.5 manual-typing separation: after any voice session end,
+     * finish the composing span in the editor and reset InputLogic
+     * state (voice writes bypass it, so it goes stale and manual
+     * typing then deletes/adds on its own — Armin's 0.3.4 report).
+     */
+    private fun cleanComposingForManualTyping(ime: LatinIME, reason: String) {
+        runCatching { ime.currentInputConnection?.finishComposingText() }
+        runCatching { ime.sedaVoiceSessionEnded() }
+        manualKeyLogArmed = true
+        ErrLog.log(ime, "voice",
+            "manual-typing-reset reason=$reason composing=clean")
+    }
 
     fun isShowing(): Boolean = panel != null
 
@@ -105,6 +132,7 @@ object SedaVoicePanel {
         stopRequested = false
         currentSessionId = 0L
         runCatching { engine?.stopListening(DictationStopReason.CANCEL) }
+        cleanComposingForManualTyping(ime, "send-close")
         resetMic()
         statusView?.text = "پیام ارسال شد؛ ضبط بسته شد ✅"
     }
@@ -335,6 +363,7 @@ object SedaVoicePanel {
                 accepting = false
                 currentSessionId = 0L
                 runCatching { engine?.stopListening(DictationStopReason.CANCEL) }
+                cleanComposingForManualTyping(ime, "panel-hide")
             } else if (listening) {
                 ErrLog.log(ime, "voice",
                     "final-delivery reason=APP_SWITCH committed=pending " +
@@ -428,7 +457,15 @@ object SedaVoicePanel {
             // Stale-session guard: a late event from a dead session
             // must never write into the editor. The id is locked in
             // at start, before any event can arrive.
-            if (event.sessionId != currentSessionId) return@post
+            if (event.sessionId != currentSessionId) {
+                // Late partial/final of a closed session: dropped,
+                // never writes — logged so the device log proves it
+                // (0.3.4 log session 12 partials after final).
+                ErrLog.log(ime, "voice",
+                    "late-event-dropped kind=${event.javaClass.simpleName} " +
+                    "session=${event.sessionId} current=$currentSessionId")
+                return@post
+            }
             when (event) {
                 is DictationEvent.Partial -> onLiveText(ime, event.text)
                 is DictationEvent.Revised -> onLiveText(ime, event.text)
@@ -474,6 +511,7 @@ object SedaVoicePanel {
                                 "keep-displayed final-shorter"
                             else -> "engine-final"
                         }}")
+                    cleanComposingForManualTyping(ime, "final-${event.reason}")
                     resetMic()
                     statusView?.text = if (delivered) {
                         "متن وارد شد ✅"
@@ -503,6 +541,7 @@ object SedaVoicePanel {
                     } else {
                         delivery.planClear()?.let { execute(ime, it) }
                     }
+                    cleanComposingForManualTyping(ime, "error-${event.reason}")
                     resetMic()
                     // Empty app-switch close is silent; real errors speak.
                     if (event.reason != DictationStopReason.APP_SWITCH &&
@@ -516,7 +555,12 @@ object SedaVoicePanel {
         } }
 
         private fun onLiveText(ime: LatinIME, text: String) {
-            if (!accepting || !listening) return
+            if (!accepting || !listening) {
+                ErrLog.log(ime, "voice",
+                    "late-partial-dropped chars=${text.length} " +
+                    "accepting=$accepting listening=$listening")
+                return
+            }
             if (text.isEmpty() && delivery.displayedText.isNotEmpty()) {
                 // 0.3.2: empty revision (LangLock filtered a
                 // Latin-only hypothesis to "") must not clear the
@@ -543,6 +587,7 @@ object SedaVoicePanel {
                 stopRequested = false
                 currentSessionId = 0L
                 runCatching { engine?.stopListening(DictationStopReason.CANCEL) }
+                cleanComposingForManualTyping(ime, "delivery-failed")
                 resetMic()
                 statusView?.text = "متن در ویرایشگر تغییر کرد؛ ضبط بسته شد"
                 return
