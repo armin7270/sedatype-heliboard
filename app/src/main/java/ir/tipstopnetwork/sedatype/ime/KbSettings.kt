@@ -23,22 +23,6 @@ enum class WhisperSetting(val id: String, val labelFa: String) {
     }
 }
 
-/**
- * «سطح تصحیح دیکته»: OFF = nothing touches dictated text except the
- * Persian language lock; LOW (default) = precision over coverage;
- * HIGH = fuller correction.
- */
-enum class CorrectionLevel(val id: String, val labelFa: String) {
-    OFF("off", "خاموش"),
-    LOW("low", "کم"),
-    HIGH("high", "زیاد");
-
-    companion object {
-        fun fromId(id: String?): CorrectionLevel =
-            entries.firstOrNull { it.id == id } ?: LOW
-    }
-}
-
 /** «اعداد»: Latin digits are the default everywhere (Armin, 2026-12-11). */
 enum class DigitsMode(val id: String, val labelFa: String) {
     FOLLOW("follow", "تابع زبان"),
@@ -74,7 +58,6 @@ enum class ThemeMode(val id: String, val labelFa: String) {
 object KbSettings {
     private const val PREFS = "sedatype_keyboard"
     private const val KEY_WHISPER = "kb_whisper"
-    private const val KEY_CORRECTION_LEVEL = "kb_correction_level"
     private const val KEY_CLIPBOARD = "kb_clipboard_history"
     private const val KEY_DIGITS = "kb_digits_mode"
     private const val KEY_WORD_DELETE = "kb_word_delete"
@@ -82,16 +65,6 @@ object KbSettings {
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
-    fun getCorrectionLevel(context: Context): CorrectionLevel =
-        CorrectionLevel.fromId(prefs(context).getString(KEY_CORRECTION_LEVEL, null))
-
-    fun setCorrectionLevel(context: Context, level: CorrectionLevel) {
-        prefs(context).edit().putString(KEY_CORRECTION_LEVEL, level.id).apply()
-    }
-
-    fun isSpeechCorrectEnabled(context: Context): Boolean =
-        getCorrectionLevel(context) != CorrectionLevel.OFF
 
     fun getWhisperSetting(context: Context): WhisperSetting =
         WhisperSetting.fromId(prefs(context).getString(KEY_WHISPER, WhisperSetting.OFF.id))

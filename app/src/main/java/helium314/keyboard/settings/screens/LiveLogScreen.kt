@@ -59,7 +59,7 @@ import helium314.keyboard.settings.SearchSettingsScreen
 import ir.tipstopnetwork.sedatype.ime.KbSettings
 import ir.tipstopnetwork.sedatype.ime.WhisperSetting
 import ir.tipstopnetwork.sedatype.speech.ErrLog
-import ir.tipstopnetwork.sedatype.speech.Packs
+import ir.tipstopnetwork.sedatype.speech.ModelStore
 import kotlinx.coroutines.delay
 
 /**
@@ -92,7 +92,6 @@ fun LiveLogScreen(onClickBack: () -> Unit) {
             PackageManager.PERMISSION_GRANTED
         val status = buildString {
             append("صدای من ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n")
-            append("correction=${KbSettings.getCorrectionLevel(ctx).id} ")
             append("whisper=${KbSettings.getWhisperSetting(ctx) == WhisperSetting.ON} ")
             append("wordDelete=${KbSettings.isWordDeleteEnabled(ctx)} ")
             append("clipboard=${KbSettings.isClipboardHistoryEnabled(ctx)}\n")
@@ -100,8 +99,7 @@ fun LiveLogScreen(onClickBack: () -> Unit) {
             append("suggestions=${prefs.getBoolean(Settings.PREF_SHOW_SUGGESTIONS, Defaults.PREF_SHOW_SUGGESTIONS)} ")
             append("doubleSpacePeriod=${prefs.getBoolean(Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD, Defaults.PREF_KEY_USE_DOUBLE_SPACE_PERIOD)}\n")
             append("micPermission=$mic ")
-            append("tinyasrReady=${Packs.isReady(ctx, Packs.byId(Packs.ID_TINYASR))} ")
-            append("shenavaReady=${Packs.isReady(ctx, Packs.byId(Packs.ID_SHENAVA))}\n")
+            append("tinyasrReady=${ModelStore.isDownloaded(ctx)}\n")
         }
         return ErrLog.fullText(ctx, status)
     }

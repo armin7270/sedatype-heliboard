@@ -73,6 +73,7 @@ object Downloader {
         dest: File,
         expectedTotal: Long = -1L,
         extraFallbacks: List<String> = emptyList(),
+        expectedSha256: String? = null,
         onFraction: ((Float) -> Unit)? = null
     ): Boolean {
         val candidates = ArrayList<Pair<String, Boolean>>() // url, isMirror
@@ -123,6 +124,23 @@ object Downloader {
                     val rangeIgnored = downloadOnce(context, candidate, dest, expectedTotal, onFraction)
                     if (rangeIgnored && nonResumableHosts.add(host) && context != null) {
                         ErrLog.log(context, "download", "هاست $host رزیوم را پشتیبانی نمی‌کند")
+                    }
+                    // Checksum gate (step 2): a host serving different
+                    // bytes than the pinned SHA-256 is rejected, the
+                    // corrupt file deleted, and the NEXT host tried —
+                    // never extract unverified model bytes.
+                    if (FileChecksum.verify(dest, expectedSha256) ==
+                        FileChecksum.Result.MISMATCH
+                    ) {
+                        if (context != null) {
+                            ErrLog.log(
+                                context, "download",
+                                "checksum mismatch from $host (${dest.name}) — trying next host"
+                            )
+                        }
+                        dest.delete()
+                        lastError = IOException("سلامت فایل دانلودشده تأیید نشد")
+                        break // next host; retrying this one cannot heal bytes
                     }
                     lastSuccessUsedMirror = isMirror
                     return isMirror

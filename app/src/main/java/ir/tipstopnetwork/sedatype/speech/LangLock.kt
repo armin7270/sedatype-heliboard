@@ -9,15 +9,10 @@ package ir.tipstopnetwork.sedatype.speech
  * فقط خودت Maybe not. now, maybe now») — manual English typing
  * stays, English DICTATION output is forbidden.
  *
- * Defence in depth, three layers:
- *  1. tinyasr native sessions are opened with langs="fa" only
- *     (no "en" in the allowed set), online recognizer fa-IR.
- *  2. This filter strips any Latin-script token that still
- *     slips through, from partials AND finals, before the text
- *     reaches the editor — for every pack (tinyasr, Shenava,
- *     lombalo, Vosk, whisper.cpp, online).
- *  3. The Shenava final pass (Persian-only) remains the basis
- *     of the committed text in hybrid mode.
+ * The native session runs bilingual (langs="fa,en" — fa-only
+ * returned no events on device), so this filter is the lock: it
+ * strips any Latin-script token from partials AND finals before
+ * the text reaches the editor.
  *
  * The filter is surgical: Persian words glued to a Latin run
  * survive («سلامhello» → «سلام», «helloسلام» → «سلام»,

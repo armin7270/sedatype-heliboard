@@ -11,12 +11,11 @@ import kotlin.math.tanh
  * «حالت نجوا» — quiet-voice (whisper) dictation (v0.9.28).
  *
  * Armin's ask: at night / at home he speaks softly; the keyboard
- * should notice, listen harder and be more accurate. Accuracy
- * here comes from HEARING better, never from correcting more —
- * the v0.9.25 precision-over-coverage lexicon rule is untouched.
+ * should notice and listen harder. Accuracy here comes from
+ * HEARING better, never from correcting more.
  *
  * What this processor does, per 100 ms chunk, BEFORE the samples
- * reach tinyasr (and, via the hybrid chunk tap, Shenava):
+ * reach tinyasr:
  *
  *  1. Measure raw RMS/peak and track the room noise floor.
  *  2. AUTO detection: sustained speech-like chunks whose RMS is
@@ -29,7 +28,7 @@ import kotlin.math.tanh
  *     room noise are NOT amplified, and soft clipping so a
  *     sudden loud word cannot clip.
  *
- * The engines pair this with a more sensitive VAD (lower quiet
+ * The engine pairs this with a more sensitive silence threshold (lower quiet
  * threshold, longer allowed silence, longer segments) and a
  * wider decode beam while whisper is active.
  *

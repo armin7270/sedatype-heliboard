@@ -1,26 +1,16 @@
 package ir.tipstopnetwork.sedatype.speech
 
 /**
- * Lightweight Persian post-processing for FINAL dictation results.
+ * Light, deterministic Persian normalization for FINAL dictation text.
  *
- * Applied once, centrally, in [ModeSpeechEngine] so both engines
- * (offline tinyasr and the online system recognizer) and both surfaces
- * (IME voice panel + DictationActivity) get the same cleaned text.
- *
- * Rules are deliberately conservative — character normalization,
- * punctuation spacing, and ZWNJ only for a small list of well-known
- * patterns (می/نمی prefixes; ها/های/تر/ترین/ام/ای/است suffixes).
- * No aggressive rewriting. Runs once per final transcript, so it is
- * written allocation-light: a couple of linear passes, no regex.
- *
- * v0.9.4: the deterministic rule layer is stronger (Hazm-style):
- * بی/نا prefixes join forward, «هم» joins only for a whitelist of
- * compounds, «هایی» joins backward, and a small corrections
- * dictionary fixes frequent ASR misspellings (جیبور → جی‌بورد…).
- * Every applied fix is counted into [PunctStats.zwnj] and lands in
- * the ErrLog session summary next to the punctuation counters.
- * Still conservative: when a rule is unsure, the text is untouched,
- * and nothing ever joins across a punctuation boundary.
+ * Applied once, centrally, in [DictationEngine] (step 2). This is the
+ * ONLY text step after LangLock: character normalization, punctuation
+ * spacing, definite ZWNJ rules (می/نمی/بی/نا prefixes; ها/های/هایی/تر/
+ * ترین/ام/ای/است suffixes; whitelisted «هم» compounds) and segment-end
+ * punctuation. No lexicon, no dictionary guessing, no neural pass, no
+ * cloud — when a rule is unsure, the text is untouched, and nothing
+ * ever joins across a punctuation boundary. Runs once per final, so it
+ * is allocation-light: a couple of linear passes, no regex.
  */
 object PersianTextCleaner {
 
@@ -36,30 +26,7 @@ object PersianTextCleaner {
         "نشین", "صحبت", "پیمان", "دوره", "فکر", "دل"
     )
 
-    /**
-     * Corrections dictionary — exact-token replacements for frequent
-     * ASR misspellings. Keep SMALL and safe (≤15 entries); this map
-     * is the marked place for future growth.
-     */
-    private val TOKEN_FIXES: Map<String, String> = mapOf(
-        "جیبورد" to "جی" + ZWNJ + "بورد",
-        "جیبور" to "جی" + ZWNJ + "بورد",
-        "کیبرد" to "کیبورد",
-        "انلاین" to "آنلاین",
-        "افلاین" to "آفلاین",
-        "نیمفاصله" to "نیم" + ZWNJ + "فاصله",
-        "بهروزرسانی" to "به" + ZWNJ + "روزرسانی",
-        "پیامرسان" to "پیام" + ZWNJ + "رسان",
-        // v0.9.15: the flagship mis-hearing — pinned here (in
-        // the always-on cleaner) so it is fixed even before
-        // the lexicon finishes loading and in online mode.
-        "ایرانسر" to "ایرانسل"
-    )
 
-    /** Multi-token phrase replacements, applied before tokenizing. */
-    private val PHRASE_FIXES: Map<String, String> = mapOf(
-        "جی برد" to "جی" + ZWNJ + "بورد"
-    )
 
     fun clean(input: String): String {
         if (input.isBlank()) return ""
@@ -81,47 +48,12 @@ object PersianTextCleaner {
             }
         }
 
-        // Pass 1.5 (v0.9.4) — phrase-level dictionary fixes on the
-        // normalized text, before tokenizing (e.g. «جی برد»).
-        var normText = norm.toString()
-        for ((from, to) in PHRASE_FIXES) {
-            // Word-boundary-safe replacement: the phrase must be
-            // flanked by whitespace/punctuation, never mid-token.
-            val sb = StringBuilder(normText.length)
-            var i = 0
-            var count = 0
-            while (i < normText.length) {
-                val idx = normText.indexOf(from, i)
-                if (idx < 0) {
-                    sb.append(normText, i, normText.length)
-                    break
-                }
-                val beforeOk = idx == 0 || normText[idx - 1] in " \t\n\r"
-                val afterIdx = idx + from.length
-                val afterOk = afterIdx >= normText.length ||
-                    normText[afterIdx] in " \t\n\r،.؟!؛:"
-                if (beforeOk && afterOk) {
-                    sb.append(normText, i, idx)
-                    sb.append(to)
-                    count++
-                    i = afterIdx
-                } else {
-                    sb.append(normText, i, idx + 1)
-                    i = idx + 1
-                }
-            }
-            if (count > 0) {
-                normText = sb.toString()
-                stats.zwnj += count
-            }
-        }
-
         // Pass 2 — tokenize on whitespace (collapses repeated spaces),
         // split trailing punctuation off each token, apply ZWNJ rules
         // on whole words only, then re-join with single spaces and
         // punctuation glued to the previous token (no space before it,
         // exactly one space after via the token join).
-        val rawTokens = normText.split(' ', '\t', '\n', '\r')
+        val rawTokens = norm.toString().split(' ', '\t', '\n', '\r')
         val cores = ArrayList<String>(rawTokens.size)
         val puncts = ArrayList<String>(rawTokens.size)
         for (tok in rawTokens) {
@@ -130,10 +62,7 @@ object PersianTextCleaner {
             while (end > 0 && (tok[end - 1] in PUNCT || tok[end - 1] == ZWNJ)) end--
             // A trailing ZWNJ with nothing after it is an artifact — drop it.
             val rawCore = tok.substring(0, end)
-            // v0.9.4: exact-token dictionary fix (e.g. جیبور → جی‌بورد).
-            val fixed = TOKEN_FIXES[rawCore]
-            if (fixed != null) stats.zwnj++
-            cores.add(fixed ?: rawCore)
+            cores.add(rawCore)
             puncts.add(tok.substring(end).trim(ZWNJ))
         }
 
@@ -223,7 +152,7 @@ object PersianTextCleaner {
         @Volatile var questions: Int = 0
         @Volatile var exclamations: Int = 0
         @Volatile var strips: Int = 0
-        /** v0.9.4: ZWNJ joins + dictionary replacements applied by [clean]. */
+        /** ZWNJ joins applied by [clean]. */
         @Volatile var zwnj: Int = 0
         fun any(): Boolean = questions > 0 || exclamations > 0 || strips > 0 || zwnj > 0
         override fun toString(): String =

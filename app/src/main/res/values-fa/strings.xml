@@ -551,7 +551,7 @@
     <string name="sedatype_control_center_desc">صدا، اعداد، دیکشنری و برند — همه در یک جا</string>
     <string name="sedatype_cc_voice">تایپ صوتی</string>
     <string name="sedatype_cc_voice_status">لایه صدای فارسی</string>
-    <string name="sedatype_cc_voice_status_desc">در مرحله ۳ می‌آید: tinyasr زنده + پاس نهایی شنوا، فقط فارسی</string>
+    <string name="sedatype_cc_voice_status_desc">دیکته آفلاین tinyasr، فقط فارسی، روی خود گوشی</string>
     <string name="sedatype_cc_typing">تایپ</string>
     <string name="sedatype_cc_latin_digits">اعداد همیشه لاتین‌اند (123)</string>
     <string name="sedatype_cc_latin_digits_desc">ردیف اعداد و پنل نمادها همیشه اعداد لاتین نشان می‌دهند و تایپ می‌کنند</string>

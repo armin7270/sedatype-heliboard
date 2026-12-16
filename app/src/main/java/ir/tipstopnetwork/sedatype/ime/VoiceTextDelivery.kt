@@ -14,10 +14,13 @@ package ir.tipstopnetwork.sedatype.ime
  * still right before the cursor, deletes it, and only then writes the
  * new hypothesis. If verification fails (user edited/moved), nothing
  * is appended — cumulative text is never blindly committed.
+ *
+ * Step 2: there is no post-final replacement kind anymore — the final
+ * is committed exactly once and never rewritten afterwards.
  */
 class VoiceTextDelivery {
 
-    enum class Kind { PARTIAL, FINAL, REPLACEMENT, CLEAR }
+    enum class Kind { PARTIAL, FINAL, CLEAR }
 
     data class Plan(
         val oldText: String,
@@ -49,13 +52,6 @@ class VoiceTextDelivery {
     fun planFinal(text: String): Plan? {
         if (finalDelivered) return null
         return Plan(displayedText, text, commit = true, kind = Kind.FINAL)
-    }
-
-    /** Shenava/hybrid correction -> replace the committed final only. */
-    fun planReplacement(text: String): Plan? {
-        if (!finalDelivered) return null
-        if (text.isEmpty() || text == displayedText) return null
-        return Plan(displayedText, text, commit = true, kind = Kind.REPLACEMENT)
     }
 
     /** Cancel/error -> remove the live partial, commit nothing. */

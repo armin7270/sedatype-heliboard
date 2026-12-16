@@ -13,8 +13,8 @@ android {
         applicationId = "ir.tipstopnetwork.sedatype.heli"
         minSdk = 21
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.2.3"
+        versionCode = 6
+        versionName = "0.3.0"
         ndk {
             abiFilters.clear()
             // SedaType 0.2.3 lightening: arm64 only (Armin's pissarro);
@@ -159,11 +159,9 @@ dependencies {
     implementation("sh.calvin.reorderable:reorderable:3.1.0") // for easier re-ordering
     implementation("com.github.skydoves:colorpicker-compose:1.1.3") // for user-defined colors, newer requires minSdk 23
 
-    // SedaType voice layer (stage 3): sherpa-onnx + ONNX Runtime API
-    // jars are fetched in CI (not committed); Vosk from Maven Central.
-    implementation(files("libs/sherpa-onnx-classes.jar"))
-    implementation(files("libs/onnxruntime-classes.jar"))
-    implementation("com.alphacephei:vosk-android:0.3.47")
+    // SedaType voice layer (step 2): tinyasr only, built in CI and
+    // linked through tinyasr_jni.c — no sherpa-onnx / ONNX Runtime /
+    // Vosk / whisper.cpp dependencies anymore.
 
     // test
     testImplementation(kotlin("test"))

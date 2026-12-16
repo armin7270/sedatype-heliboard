@@ -29,6 +29,22 @@ object ModelStore {
     const val MODEL_GZ_FALLBACK_URL =
         "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/en-fa.tzf.gz"
     const val MODEL_GZ_BYTES = 30_111_631L
+
+    /**
+     * Pinned SHA-256 of the downloaded archives (step 2). Upstream
+     * publishes no checksum; these two were computed 2026-12-16 from
+     * the real files in dkaraush/tinyasr at fe093cb2 (en-fa.tzf.gz
+     * 30,111,631 bytes, silero_vad.onnx.gz 1,936,861 bytes — both
+     * byte-identical to the previous pin). A host serving different
+     * bytes fails verification and the downloader moves to the next
+     * host. Lombalo has no trusted hash yet: null = UNKNOWN, only
+     * size+magic are checked; never guessed.
+     */
+    const val MODEL_GZ_SHA256 =
+        "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411"
+    const val VAD_GZ_SHA256 =
+        "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
+    val LOMBALO_SHA256: String? = null
     const val VAD_GZ_URL =
         "https://drive.usercontent.google.com/download?id=1Y3y3Iyvq6X8SfU8_JPjCstVCXLpcWFb9&export=download&confirm=t"
     const val VAD_GZ_FALLBACK_URL =
@@ -69,6 +85,22 @@ object ModelStore {
             v.exists() && v.length() > 500_000L
     }
 
+    /**
+     * Verify a freshly downloaded archive before extraction. A
+     * mismatch means complete-but-corrupt: the file is deleted so a
+     * later attempt never resumes corrupt bytes, and download fails
+     * with a clear message. UNKNOWN (no pinned hash) passes through
+     * to the size+magic checks.
+     */
+    private fun verifyDownloaded(file: File, expectedSha256: String?, label: String) {
+        if (FileChecksum.verify(file, expectedSha256) ==
+            FileChecksum.Result.MISMATCH
+        ) {
+            file.delete()
+            throw IOException("سلامت فایل $label تأیید نشد — دوباره دانلود کنید")
+        }
+    }
+
     fun downloadedSize(context: Context): Long =
         if (modelFile(context).exists()) modelFile(context).length() else 0L
 
@@ -100,8 +132,10 @@ object ModelStore {
             onProgress(1)
             Downloader.fetch(
                 context, VAD_GZ_URL, vadGzTmp, VAD_GZ_BYTES, onFraction = null,
-                extraFallbacks = listOf(VAD_GZ_MIRROR_URL, VAD_GZ_FALLBACK_URL)
+                extraFallbacks = listOf(VAD_GZ_MIRROR_URL, VAD_GZ_FALLBACK_URL),
+                expectedSha256 = VAD_GZ_SHA256
             )
+            verifyDownloaded(vadGzTmp, VAD_GZ_SHA256, "VAD")
             gunzip(vadGzTmp, vadTmp)
             vadGzTmp.delete()
             replace(vadTmp, vadFile(context))
@@ -109,12 +143,14 @@ object ModelStore {
 
             // 2) The Persian pack itself.
             Downloader.fetch(context, MODEL_GZ_URL, gzTmp, MODEL_GZ_BYTES,
-                extraFallbacks = listOf(MODEL_GZ_FALLBACK_URL)) { frac ->
+                extraFallbacks = listOf(MODEL_GZ_FALLBACK_URL),
+                expectedSha256 = MODEL_GZ_SHA256) { frac ->
                 onProgress(5 + (frac * 80).toInt())
             }
             onProgress(88)
 
-            // 3) Extract + verify.
+            // 3) Verify checksum (when pinned), extract + verify.
+            verifyDownloaded(gzTmp, MODEL_GZ_SHA256, "مدل فارسی")
             gunzip(gzTmp, rawTmp)
             gzTmp.delete()
             val size = rawTmp.length()
@@ -173,8 +209,10 @@ object ModelStore {
                 onProgress(1)
                 Downloader.fetch(
                     context, VAD_GZ_URL, vadGzTmp, VAD_GZ_BYTES, onFraction = null,
-                    extraFallbacks = listOf(VAD_GZ_MIRROR_URL, VAD_GZ_FALLBACK_URL)
+                    extraFallbacks = listOf(VAD_GZ_MIRROR_URL, VAD_GZ_FALLBACK_URL),
+                    expectedSha256 = VAD_GZ_SHA256
                 )
+                verifyDownloaded(vadGzTmp, VAD_GZ_SHA256, "VAD")
                 gunzip(vadGzTmp, vadTmp)
                 vadGzTmp.delete()
                 replace(vadTmp, vadFile(context))
@@ -183,6 +221,7 @@ object ModelStore {
                 extraFallbacks = listOf(LOMBALO_MIRROR_URL, LOMBALO_ORIGINAL_URL)) { frac ->
                 onProgress(5 + (frac * 90).toInt())
             }
+            verifyDownloaded(tmp, LOMBALO_SHA256, "مدل فارسی")
             val size = tmp.length()
             if (size < 20_000_000L) {
                 throw IOException("مدل ناقص دانلود شد ($size بایت)")

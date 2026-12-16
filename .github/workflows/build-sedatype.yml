@@ -43,12 +43,16 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      - name: Build tinyasr + JNI bridge (arm64 only, 0.2.3 lightening)
+      - name: Build tinyasr + JNI bridge (arm64 only)
         run: |
           set -euo pipefail
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C target-feature=+neon"
           git clone https://github.com/dkaraush/tinyasr.git /tmp/tinyasr
-          git -C /tmp/tinyasr checkout 9511b37225efa610c9b7c7740d735c81f3fd03aa
+          # Pin advanced 2026-12-16 after compatibility audit: tinyasr.h,
+          # ffi.rs, model.rs (TZF), session.rs (JSON events) and vad.rs are
+          # byte-identical between 9511b372 and fe093cb2; en-fa model file
+          # unchanged. Only addition is the optional tinylid module.
+          git -C /tmp/tinyasr checkout fe093cb214523821999dc66caca0a5ba0d87c07e
           NDK_BIN="${ANDROID_HOME}/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
           build_abi() {
@@ -72,89 +76,6 @@ jobs:
           build_abi "aarch64-linux-android"   "arm64-v8a"   "aarch64-linux-android24-clang"    "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
           ls -lh app/src/main/jniLibs/*/libtinyasr_jni.so
 
-      - name: Fetch sherpa-onnx AAR and extract runtime (Apache-2.0)
-        run: |
-          set -euo pipefail
-          mkdir -p app/libs /tmp/sherpa-aar
-          curl -L -o /tmp/sherpa-onnx.aar \
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar"
-          ls -lh /tmp/sherpa-onnx.aar
-          cd /tmp/sherpa-aar && unzip -o -q /tmp/sherpa-onnx.aar && cd -
-          cp /tmp/sherpa-aar/classes.jar app/libs/sherpa-onnx-classes.jar
-          for abi in arm64-v8a; do
-            mkdir -p "app/src/main/jniLibs/$abi"
-            cp /tmp/sherpa-aar/jni/$abi/*.so "app/src/main/jniLibs/$abi/"
-          done
-          ls -lh app/libs/ app/src/main/jniLibs/*/
-
-      - name: Fetch ONNX Runtime Android API (Apache-2.0) — classes, JNI bridge + renamed MS runtime
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq patchelf > /dev/null
-          mkdir -p /tmp/ort-aar
-          curl -L -o /tmp/onnxruntime-android.aar \
-            "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.28.0/onnxruntime-android-1.28.0.aar"
-          ls -lh /tmp/onnxruntime-android.aar
-          cd /tmp/ort-aar && unzip -o -q /tmp/onnxruntime-android.aar && cd -
-          cp /tmp/ort-aar/classes.jar app/libs/onnxruntime-classes.jar
-          # v0.9.21: the v0.9.19 assumption was WRONG — sherpa's
-          # libonnxruntime.so exports OrtGetApiBase only as
-          # VERS_1.28.2, while the MS JNI bridge requires
-          # VERS_1.28.0, so on device dlopen failed with
-          # "cannot locate symbol OrtGetApiBase" and the neural
-          # pass silently disabled itself. Ship Microsoft's own
-          # runtime under a RENAMED soname so both runtimes
-          # coexist: sherpa keeps its libonnxruntime.so, the Java
-          # bridge binds to libonnxruntime_ms.so (its DT_NEEDED
-          # is repointed with patchelf). The app loads
-          # onnxruntime_ms explicitly before creating a session.
-          for abi in arm64-v8a; do
-            cp "/tmp/ort-aar/jni/$abi/libonnxruntime.so" "app/src/main/jniLibs/$abi/libonnxruntime_ms.so"
-            patchelf --set-soname libonnxruntime_ms.so "app/src/main/jniLibs/$abi/libonnxruntime_ms.so"
-            cp "/tmp/ort-aar/jni/$abi/libonnxruntime4j_jni.so" "app/src/main/jniLibs/$abi/"
-            patchelf --replace-needed libonnxruntime.so libonnxruntime_ms.so \
-              "app/src/main/jniLibs/$abi/libonnxruntime4j_jni.so"
-            echo "== $abi =="
-            readelf -d "app/src/main/jniLibs/$abi/libonnxruntime_ms.so" | grep -i "soname.*libonnxruntime_ms"
-            readelf -d "app/src/main/jniLibs/$abi/libonnxruntime4j_jni.so" | grep -i "needed.*libonnxruntime_ms"
-            if readelf -d "app/src/main/jniLibs/$abi/libonnxruntime4j_jni.so" | grep -q "needed.*\[libonnxruntime\.so\]"; then
-              echo "::error::JNI bridge still references libonnxruntime.so for $abi"
-              exit 1
-            fi
-          done
-          ls -lh app/libs/ app/src/main/jniLibs/*/
-
-      - name: Build whisper.cpp (MIT) + JNI bridge (arm64 only)
-        run: |
-          set -euo pipefail
-          git clone --depth 1 --branch v1.7.6 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper
-          NDK="${ANDROID_HOME}/ndk/27.3.13750724"
-          LLVMBIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-
-          build_whisper_abi() {
-            local ANDROID_ABI="$1" TARGET="$2"
-            echo "=== whisper.cpp $ANDROID_ABI ==="
-            cmake -S /tmp/whisper -B "/tmp/whisper/build-$ANDROID_ABI" \
-              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI="$ANDROID_ABI" -DANDROID_PLATFORM=android-26 \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DBUILD_SHARED_LIBS=OFF -DWHISPER_SDL2=OFF -DGGML_OPENMP=OFF \
-              -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=OFF
-            cmake --build "/tmp/whisper/build-$ANDROID_ABI" -j"$(nproc)" --target whisper
-            local B="/tmp/whisper/build-$ANDROID_ABI"
-            "$LLVMBIN/clang++" --target="$TARGET" -shared -fPIC -O3 \
-              -std=c++17 \
-              -I/tmp/whisper/include -I/tmp/whisper/ggml/include \
-              app/src/main/cpp/whisper_jni.cpp \
-              "$B/src/libwhisper.a" \
-              "$B/ggml/src/libggml.a" "$B/ggml/src/libggml-cpu.a" "$B/ggml/src/libggml-base.a" \
-              -llog -lm -ldl \
-              -o "app/src/main/jniLibs/$ANDROID_ABI/libwhisper_jni.so"
-          }
-
-          build_whisper_abi "arm64-v8a"   "aarch64-linux-android26"
-          ls -lh app/src/main/jniLibs/*/libwhisper_jni.so
-
       - name: Restore fixed signing keystore
         env:
           SEDATYPE_KEYSTORE_B64: ${{ secrets.SEDATYPE_KEYSTORE_B64 }}
@@ -162,11 +83,11 @@ jobs:
           echo "$SEDATYPE_KEYSTORE_B64" | base64 -d > /tmp/sedatype-heli.p12
           ls -l /tmp/sedatype-heli.p12
 
-      - name: Regression test — dictation must not accumulate partials
+      - name: Regression tests — dictation contract, delivery, cleaner, checksum
         run: |
           chmod +x gradlew
           set -o pipefail
-          GRADLE_OPTS="-Xmx6g" ./gradlew testDebugUnitTest --tests "*VoiceTextDeliveryTest*" --stacktrace -Dorg.gradle.jvmargs=-Xmx6g 2>&1 | tee /tmp/test.log || {
+          GRADLE_OPTS="-Xmx6g" ./gradlew testDebugUnitTest --tests "*VoiceTextDeliveryTest*" --tests "*DictationContractTest*" --tests "*PersianTextCleanerTest*" --tests "*FileChecksumTest*" --stacktrace -Dorg.gradle.jvmargs=-Xmx6g 2>&1 | tee /tmp/test.log || {
             echo "::error::Regression test failed — first errors:"
             MSG=$(grep -E "^e: |FAILED|error:|Exception|Caused by|What went wrong|Execution failed" /tmp/test.log | head -14 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error::$MSG"
@@ -206,10 +127,10 @@ jobs:
         run: |
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest out/app-debug.apk out/version.json --clobber
-            gh release edit latest --notes "صدای من — فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork. مرحله ۳: تایپ صوتی فارسی آفلاین (tinyasr زنده + شنوا نهایی + رأی‌گیری + قفل فارسی)، نجوا، کلیپ‌بورد ۱۰تایی، حذف کلمه‌ای، رابط کاملاً فارسی." || true
+            gh release edit latest --notes "صدای من — فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork. قدم دوم ریشه و شاخه‌ها: دیکته فارسی کاملاً آفلاین با یک مسیر واحد tinyasr (متن زنده tail/open/commit، قرارداد واحد ضدتکرار، قفل فیلد رمز)؛ شنوا/رأی‌گیری/موتور آنلاین و پاس‌های سنگین حذف شدند." || true
           else
             gh release create latest out/app-debug.apk out/version.json \
               --title "SedaType (HeliBoard fork) latest" \
-              --notes "صدای من — فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork. مرحله ۳: تایپ صوتی فارسی آفلاین (tinyasr زنده + شنوا نهایی + رأی‌گیری + قفل فارسی)، نجوا، کلیپ‌بورد ۱۰تایی، حذف کلمه‌ای، رابط کاملاً فارسی و برند TipsTopNetwork."
+              --notes "صدای من — فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork. قدم دوم ریشه و شاخه‌ها: دیکته فارسی کاملاً آفلاین با یک مسیر واحد tinyasr (متن زنده tail/open/commit، قرارداد واحد ضدتکرار، قفل فیلد رمز)؛ شنوا/رأی‌گیری/موتور آنلاین و پاس‌های سنگین حذف شدند."
           fi
           gh release view latest --json assets --jq '.assets[] | "\(.name) \(.size)"'

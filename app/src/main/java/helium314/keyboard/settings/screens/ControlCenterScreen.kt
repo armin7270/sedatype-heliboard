@@ -57,13 +57,14 @@ import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.preferences.PreferenceCategory
 import helium314.keyboard.settings.preferences.SwitchPreference
-import ir.tipstopnetwork.sedatype.ime.CorrectionLevel
 import ir.tipstopnetwork.sedatype.ime.KbSettings
 import ir.tipstopnetwork.sedatype.ime.ThemeMode
 import ir.tipstopnetwork.sedatype.ime.WhisperSetting
+import ir.tipstopnetwork.sedatype.speech.DictationEngine
+import ir.tipstopnetwork.sedatype.speech.DictationEvent
+import ir.tipstopnetwork.sedatype.speech.DictationStopReason
 import ir.tipstopnetwork.sedatype.speech.ErrLog
-import ir.tipstopnetwork.sedatype.speech.ModeSpeechEngine
-import ir.tipstopnetwork.sedatype.speech.Packs
+import ir.tipstopnetwork.sedatype.speech.ModelStore
 import ir.tipstopnetwork.sedatype.speech.SpeechEngine
 import ir.tipstopnetwork.sedatype.theme.PeakMarkView
 import kotlinx.coroutines.Dispatchers
@@ -71,11 +72,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * «مرکز کنترل صدای من» — SedaType control center (stage 3, full).
- * Voice layer (tinyasr live + Shenava final + voting + Persian lock),
+ * «مرکز کنترل صدای من» — SedaType control center.
+ * Voice layer: one offline path only (tinyasr live + Persian lock,
+ * single dictation contract — no second engine, no correction level),
  * whisper, clipboard, word deletion, digits, typing switches, model
- * downloads, dictation test and diagnostic-log sharing — all Persian,
- * TipsTopNetwork brand (ice-blue double peak + model C wordmark).
+ * download/delete, dictation test and diagnostic-log sharing — all
+ * Persian, TipsTopNetwork brand (ice-blue double peak + model C).
  */
 @Composable
 fun ControlCenterScreen(
@@ -84,7 +86,6 @@ fun ControlCenterScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var correction by remember { mutableStateOf(KbSettings.getCorrectionLevel(ctx)) }
     var whisper by remember {
         mutableStateOf(KbSettings.getWhisperSetting(ctx) == WhisperSetting.ON)
     }
@@ -101,32 +102,36 @@ fun ControlCenterScreen(
     ) { micGranted = it }
 
     var tinyReady by remember {
-        mutableStateOf(Packs.isReady(ctx, Packs.byId(Packs.ID_TINYASR)))
-    }
-    var shenavaReady by remember {
-        mutableStateOf(Packs.isReady(ctx, Packs.byId(Packs.ID_SHENAVA)))
+        mutableStateOf(ModelStore.isDownloaded(ctx))
     }
     var downloadStatus by remember { mutableStateOf<String?>(null) }
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
     var testStatus by remember { mutableStateOf<String?>(null) }
     var testListening by remember { mutableStateOf(false) }
-    val testEngine = remember { ModeSpeechEngine(ctx) }
+    val testEngine = remember { DictationEngine(ctx) }
 
-    fun downloadPack(id: String) {
-        val def = Packs.byId(id)
-        downloadStatus = "در حال دانلود ${def.nameFa}…"
+    fun downloadModel() {
+        downloadStatus = "در حال دانلود مدل فارسی tinyasr…"
         downloadProgress = 0f
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                Packs.download(ctx, def) { percent, _ ->
+                ModelStore.download(ctx) { percent ->
                     scope.launch(Dispatchers.Main) { downloadProgress = percent / 100f }
                 }
             }
             downloadProgress = null
-            tinyReady = Packs.isReady(ctx, Packs.byId(Packs.ID_TINYASR))
-            shenavaReady = Packs.isReady(ctx, Packs.byId(Packs.ID_SHENAVA))
-            downloadStatus = if (result.isSuccess) "دانلود ${def.nameFa} کامل شد ✅"
-            else "دانلود ناموفق بود — اینترنت را چک کن و دوباره بزن"
+            tinyReady = ModelStore.isDownloaded(ctx)
+            downloadStatus = if (result.isSuccess) "دانلود مدل فارسی کامل شد ✅"
+            else "دانلود ناموفق بود — اینترنت را چک کن و دوباره بزن (ادامه از همان‌جا ممکن است)"
+        }
+    }
+
+    fun deleteModel() {
+        scope.launch {
+            withContext(Dispatchers.IO) { ModelStore.delete(ctx) }
+            tinyReady = ModelStore.isDownloaded(ctx)
+            downloadStatus = "مدل حذف شد؛ هر وقت خواستی دوباره دانلودش کن"
+            ErrLog.log(ctx, "settings", "model deleted by user")
         }
     }
 
@@ -202,28 +207,11 @@ fun ControlCenterScreen(
 
                 PreferenceCategory(title = "🎤 صدا و دیکته")
                 Preference(
-                    name = "سطح تصحیح دیکته",
-                    description = "خاموش = هیچ مسیری متن را دست نمی‌زند (فقط قفل فارسی). " +
-                        "کم = دقت بر پوشش، کلمه سالم دست نمی‌خورد. زیاد = تصحیح کامل‌تر.",
+                    name = "دیکته فقط آفلاین و فارسی است",
+                    description = "یک مسیر واحد: tinyasr روی خود گوشی، متن زنده و تثبیت " +
+                        "کلمه‌ها؛ صدا و متن از دستگاه بیرون نمی‌رود و سطح تصحیحی در کار نیست.",
                     onClick = { },
                 )
-                SingleChoiceSegmentedButtonRow(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                ) {
-                    CorrectionLevel.entries.forEachIndexed { index, level ->
-                        SegmentedButton(
-                            selected = correction == level,
-                            onClick = {
-                                correction = level
-                                KbSettings.setCorrectionLevel(ctx, level)
-                                ErrLog.log(ctx, "settings", "correctionLevel=${level.id}")
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index, CorrectionLevel.entries.size
-                            ),
-                        ) { Text(level.labelFa) }
-                    }
-                }
                 SwitchPreference(
                     name = "🤫 حالت نجوا (صدای آرام شب)",
                     key = "sedatype_whisper_ui",
@@ -247,17 +235,19 @@ fun ControlCenterScreen(
 
                 PreferenceCategory(title = "🧠 مدل‌ها و لاگ")
                 Preference(
-                    name = "tinyasr — پیش‌نویس زنده فارسی",
+                    name = "tinyasr — مدل فارسی آفلاین",
                     description = if (tinyReady) "دانلود شده ✅ (حدود 32 مگابایت)"
-                    else "لازم است؛ حدود 32 مگابایت — بزن برای دانلود",
-                    onClick = { if (!tinyReady && downloadProgress == null) downloadPack(Packs.ID_TINYASR) },
+                    else "لازم است؛ حدود 32 مگابایت — بزن برای دانلود (قابل ادامه)",
+                    onClick = { if (!tinyReady && downloadProgress == null) downloadModel() },
                 )
-                Preference(
-                    name = "شنوا کوچیک — پاس نهایی دقیق‌تر",
-                    description = if (shenavaReady) "دانلود شده ✅ (حدود 137 مگابایت)"
-                    else "پیشنهادی؛ حدود 137 مگابایت — بزن برای دانلود",
-                    onClick = { if (!shenavaReady && downloadProgress == null) downloadPack(Packs.ID_SHENAVA) },
-                )
+                if (tinyReady) {
+                    Preference(
+                        name = "حذف مدل و دانلود دوباره",
+                        description = "اگر مدل خراب شده یا می‌خواهی تازه‌اش کنی؛ " +
+                            "حذف امن است و دانلود بعدی از اول شروع می‌شود.",
+                        onClick = { if (downloadProgress == null) deleteModel() },
+                    )
+                }
                 downloadProgress?.let { p ->
                     LinearProgressIndicator(
                         progress = { p },
@@ -271,7 +261,7 @@ fun ControlCenterScreen(
                 Button(
                     onClick = {
                         if (testListening) {
-                            testEngine.stopListening()
+                            testEngine.stopListening(DictationStopReason.BUTTON)
                         } else if (!micGranted) {
                             micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         } else if (!tinyReady) {
@@ -280,26 +270,27 @@ fun ControlCenterScreen(
                             testListening = true
                             testStatus = "در حال گوش‌دادن… فارسی صحبت کن"
                             testEngine.startListening(object : SpeechEngine.Listener {
-                                override fun onPartialResult(text: String) {
+                                override fun onEvent(event: DictationEvent) {
                                     scope.launch(Dispatchers.Main) {
-                                        if (text.isNotBlank()) testStatus = text
-                                    }
-                                }
-                                override fun onFinalResult(text: String) {
-                                    scope.launch(Dispatchers.Main) {
-                                        testListening = false
-                                        testStatus = "نتیجه تست: $text"
-                                    }
-                                }
-                                override fun onError(message: String) {
-                                    scope.launch(Dispatchers.Main) {
-                                        testListening = false
-                                        testStatus = message
+                                        when (event) {
+                                            is DictationEvent.Partial ->
+                                                if (event.text.isNotBlank()) testStatus = event.text
+                                            is DictationEvent.Revised ->
+                                                if (event.text.isNotBlank()) testStatus = event.text
+                                            is DictationEvent.Committed -> Unit
+                                            is DictationEvent.Final -> {
+                                                testListening = false
+                                                testStatus = "نتیجه تست: ${event.text}"
+                                            }
+                                            is DictationEvent.Error -> {
+                                                testListening = false
+                                                testStatus = event.message
+                                            }
+                                        }
                                     }
                                 }
                                 override fun onStateChanged(state: SpeechEngine.State) {}
-                            }, false)
-                        }
+                            })                        }
                     },
                     modifier = Modifier.fillMaxWidth().padding(16.dp)
                 ) {
@@ -384,7 +375,7 @@ fun ControlCenterScreen(
                 Preference(
                     name = "TipsTopNetwork",
                     description = "صدای من بر پایه HeliBoard (GPL-3.0) — کیبورد متن‌باز بر پایه AOSP. " +
-                        "موتورها: tinyasr و شنوا (GPL)، sherpa-onnx (Apache-2.0).",
+                        "موتور دیکته: tinyasr (GPL) — کاملاً آفلاین روی گوشی.",
                     onClick = { },
                     icon = R.mipmap.ic_launcher_round
                 )

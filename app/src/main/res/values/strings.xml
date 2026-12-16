@@ -1328,7 +1328,7 @@ New dictionary:
     <string name="sedatype_control_center_desc">Voice, digits, dictionary and brand — all in one place</string>
     <string name="sedatype_cc_voice">Voice typing</string>
     <string name="sedatype_cc_voice_status">Persian voice layer</string>
-    <string name="sedatype_cc_voice_status_desc">Coming in stage 3: tinyasr live + Shenava final pass, Persian-only</string>
+    <string name="sedatype_cc_voice_status_desc">Offline tinyasr dictation, Persian-only, on-device</string>
     <string name="sedatype_cc_typing">Typing</string>
     <string name="sedatype_cc_latin_digits">Digits always Latin (123)</string>
     <string name="sedatype_cc_latin_digits_desc">Number row and symbol panel always show and type Latin digits</string>

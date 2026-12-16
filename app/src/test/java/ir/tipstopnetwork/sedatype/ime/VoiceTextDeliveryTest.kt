@@ -85,14 +85,18 @@ class VoiceTextDeliveryTest {
     }
 
     @Test
-    fun shenavaReplacementReplacesFinalOnce() {
+    fun nothingWritesAfterFinal() {
+        // Step 2: no post-final replacement exists. After the final,
+        // partials, a second final and clear are all refused, so text
+        // can never come back after the user sends the message.
         val d = VoiceTextDelivery()
         val e = HostileEditor()
-        deliver(d, e, d.planPartial("الان دارم با کیبورد"))
+        deliver(d, e, d.planPartial("الان دارم"))
         deliver(d, e, d.planFinal("الان دارم با کیبورد"))
-        deliver(d, e, d.planReplacement("الآن دارم با کیبورد جدید"))
-        assertEquals("الآن دارم با کیبورد جدید", e.text)
-        assertNull(d.planReplacement("الآن دارم با کیبورد جدید"))
+        assertNull(d.planPartial("الان دارم با کیبورد جدید"))
+        assertNull(d.planFinal("متن دیگر"))
+        assertNull(d.planClear())
+        assertEquals("الان دارم با کیبورد", e.text)
     }
 
     @Test

@@ -18,9 +18,12 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.settings.SettingsActivity
+import ir.tipstopnetwork.sedatype.speech.DictationEngine
+import ir.tipstopnetwork.sedatype.speech.DictationEvent
+import ir.tipstopnetwork.sedatype.speech.DictationStopReason
 import ir.tipstopnetwork.sedatype.speech.ErrLog
-import ir.tipstopnetwork.sedatype.speech.ModeSpeechEngine
-import ir.tipstopnetwork.sedatype.speech.Packs
+import ir.tipstopnetwork.sedatype.speech.ModelStore
+import ir.tipstopnetwork.sedatype.speech.SensitiveField
 import ir.tipstopnetwork.sedatype.speech.SpeechEngine
 import ir.tipstopnetwork.sedatype.theme.PeakMarkView
 
@@ -30,20 +33,21 @@ import ir.tipstopnetwork.sedatype.theme.PeakMarkView
  * to a shortcut IME. Dictation is Persian-only (LangLock inside the
  * engine); manual English typing is unaffected.
  *
- * Text delivery mirrors the proven v0.9.37 surface: partials go to the
- * composing region, the final is committed, and the Shenava hybrid
- * replacement is applied only when the exact committed text is still
- * right before the cursor (user edits are never overwritten).
+ * Text delivery follows the single dictation contract: Partial/Revised
+ * events replace the composing text exactly, Final commits exactly
+ * once and is never rewritten afterwards (no second engine, no
+ * post-final replacement). Dictation is locked in password/banking
+ * fields.
  */
 object SedaVoicePanel {
 
     private var panel: View? = null
-    private var engine: ModeSpeechEngine? = null
+    private var engine: DictationEngine? = null
     private var listening = false
     private var accepting = false
     private var stopRequested = false
     private val delivery = VoiceTextDelivery()
-    private var pendingReplacement: String? = null
+    private var currentSessionId: Long = 0L
     private var statusView: TextView? = null
     private var micView: TextView? = null
     private var whisperView: TextView? = null
@@ -132,7 +136,7 @@ object SedaVoicePanel {
             topMargin = 10.dp()
         })
         val chip = TextView(ctx).apply {
-            this.text = "tinyasr زنده  •  شنوا نهایی  •  فقط فارسی"
+            this.text = "tinyasr زنده  •  آفلاین روی گوشی  •  فقط فارسی"
             textSize = 12.5f
             setTextColor(muted)
             gravity = Gravity.CENTER
@@ -219,9 +223,11 @@ object SedaVoicePanel {
         ErrLog.log(ctx, "ime", "voice panel opened (heli fork stage 3)")
 
         // Preload/warm: create engine early so model load overlaps UI.
-        if (engine == null) engine = ModeSpeechEngine(ctx)
-        if (!modelsReady(ime)) {
-            status.text = "مدل‌های صدا هنوز دانلود نشده‌اند — از «مرکز کنترل» دانلودشان کن"
+        if (engine == null) engine = DictationEngine(ctx)
+        if (isSensitiveField(ime)) {
+            status.text = "در فیلد رمز و بانکی دیکته قفل است 🔒"
+        } else if (!modelsReady(ime)) {
+            status.text = "مدل صدا هنوز دانلود نشده است — از «مرکز کنترل» دانلودش کن"
         } else if (!hasMicPermission(ime)) {
             status.text = "مجوز میکروفون لازم است — از «مرکز کنترل» مجوز بده"
         }
@@ -230,9 +236,10 @@ object SedaVoicePanel {
     fun hide(ime: LatinIME) {
         if (listening) {
             stopRequested = true
-            // Cancel: remove the live partial, commit nothing.
+            // App switch / panel close: cancel — remove the live
+            // partial, commit nothing, session closes cleanly.
             delivery.planClear()?.let { execute(ime, it) }
-            runCatching { engine?.stopListening() }
+            runCatching { engine?.stopListening(DictationStopReason.APP_SWITCH) }
         }
         val p = panel ?: return
         (p.parent as? ViewGroup)?.removeView(p)
@@ -251,7 +258,13 @@ object SedaVoicePanel {
             PackageManager.PERMISSION_GRANTED
 
     private fun modelsReady(ime: LatinIME): Boolean =
-        Packs.isReady(ime, Packs.byId(Packs.ID_TINYASR))
+        ModelStore.isDownloaded(ime)
+
+    /** Password / banking-PIN fields never accept dictation. */
+    private fun isSensitiveField(ime: LatinIME): Boolean {
+        val inputType = ime.currentInputEditorInfo?.inputType ?: return false
+        return SensitiveField.isSensitive(inputType)
+    }
 
     private fun openSettings(ime: LatinIME) {
         hide(ime)
@@ -265,19 +278,23 @@ object SedaVoicePanel {
         if (listening) {
             stopRequested = true
             statusView?.text = "در حال پردازش نهایی…"
-            runCatching { engine?.stopListening() }
+            runCatching { engine?.stopListening(DictationStopReason.BUTTON) }
+            return
+        }
+        if (isSensitiveField(ime)) {
+            statusView?.text = "در فیلد رمز و بانکی دیکته قفل است 🔒"
             return
         }
         if (!hasMicPermission(ime) || !modelsReady(ime)) {
             openSettings(ime)
             return
         }
-        val e = engine ?: ModeSpeechEngine(ime).also { engine = it }
+        val e = engine ?: DictationEngine(ime).also { engine = it }
         stopRequested = false
         accepting = true
         listening = true
         delivery.reset()
-        pendingReplacement = null
+        currentSessionId = 0L
         whisperView?.visibility = View.GONE
         waveView?.listening = true
         chipView?.text = "● در حال شنیدن — فقط فارسی"
@@ -287,68 +304,62 @@ object SedaVoicePanel {
             setColor(0xFFFF3344.toInt())
         }
         statusView?.text = "در حال گوش‌دادن… فارسی صحبت کن"
-        // Persian-only dictation: english=false always (language lock).
-        e.startListening(listener(ime), false)
+        // Persian-only, offline dictation (single contract).
+        currentSessionId = e.startListening(listener(ime))
     }
 
     private fun listener(ime: LatinIME) = object : SpeechEngine.Listener {
-        override fun onPartialResult(text: String) { mainHandler.post {
-            if (!accepting || !listening) return@post
+        override fun onEvent(event: DictationEvent) { mainHandler.post {
+            // Stale-session guard: a late event from a dead session
+            // must never write into the editor. The id is locked in
+            // at start, before any event can arrive.
+            if (event.sessionId != currentSessionId) return@post
+            when (event) {
+                is DictationEvent.Partial -> onLiveText(ime, event.text)
+                is DictationEvent.Revised -> onLiveText(ime, event.text)
+                is DictationEvent.Committed -> Unit // display follows Partial/Revised
+                is DictationEvent.Final -> {
+                    if (!accepting) return@post
+                    accepting = false
+                    listening = false
+                    val plan = delivery.planFinal(event.text)
+                    val delivered = plan == null || execute(ime, plan)
+                    resetMic()
+                    statusView?.text = if (delivered) {
+                        "متن وارد شد ✅"
+                    } else {
+                        "متن در ویرایشگر تغییر کرد؛ متن تکراری وارد نشد"
+                    }
+                    stopRequested = false
+                }
+                is DictationEvent.Error -> {
+                    accepting = false
+                    listening = false
+                    delivery.planClear()?.let { execute(ime, it) }
+                    resetMic()
+                    // App-switch cancel is silent; real errors speak.
+                    if (event.reason != DictationStopReason.APP_SWITCH) {
+                        statusView?.text = event.message
+                    }
+                    ErrLog.log(ime, "ime", "voice error reason=${event.reason}: ${event.message}")
+                }
+            }
+        } }
+
+        private fun onLiveText(ime: LatinIME, text: String) {
+            if (!accepting || !listening) return
             val plan = delivery.planPartial(text)
             if (plan != null && !execute(ime, plan)) {
                 statusView?.text = "متن در ویرایشگر تغییر کرد؛ برای جلوگیری از تکرار، دیکته متوقف شد"
                 accepting = false
                 listening = false
-                runCatching { engine?.stopListening() }
-                return@post
+                runCatching { engine?.stopListening(DictationStopReason.APP_SWITCH) }
+                return
             }
             if (text.isNotBlank()) statusView?.text = text.take(120)
-        } }
-        override fun onFinalResult(text: String) { mainHandler.post {
-            if (!accepting) return@post
-            accepting = false
-            listening = false
-            val plan = delivery.planFinal(text)
-            val delivered = plan == null || execute(ime, plan)
-            if (!delivered) {
-                statusView?.text = "متن در ویرایشگر تغییر کرد؛ متن تکراری وارد نشد"
-            }
-            resetMic()
-            if (delivered) statusView?.text = "متن وارد شد ✅"
-            if (delivered) drainPendingReplacement(ime)
-            if (stopRequested) {
-                stopRequested = false
-                // stay on panel so Shenava replacement can land; user closes manually
-            }
-        } }
-        override fun onError(message: String) { mainHandler.post {
-            accepting = false
-            listening = false
-            delivery.planClear()?.let { execute(ime, it) }
-            resetMic()
-            statusView?.text = message
-            ErrLog.log(ime, "ime", "voice error: $message")
-        } }
+        }
+
         override fun onStateChanged(state: SpeechEngine.State) {}
-        override fun onSegmentReplacement(text: String) { mainHandler.post {
-            if (text.isEmpty()) return@post
-            if (listening || !delivery.finalDelivered) {
-                pendingReplacement = text
-            } else {
-                applyReplacement(ime, text)
-            }
-        } }
-        override fun onGuardRebaseline(text: String) { mainHandler.post {
-            // Editor still holds delivery.displayedText; the pending
-            // replacement is verified against that exact text, so a
-            // rebaseline must not rewrite our guard baseline.
-            ErrLog.log(ime, "voice", "guard rebaseline chars=${text.length} displayedChars=${delivery.displayedText.length}")
-        } }
-        override fun onHybridProcessingChanged(processing: Boolean) { mainHandler.post {
-            if (processing) statusView?.text = "در حال پردازش نهایی شنوا…"
-            else if (statusView?.text?.toString() == "در حال پردازش نهایی شنوا…")
-                statusView?.text = "متن وارد شد ✅"
-        } }
         override fun onWhisperModeChanged(active: Boolean) { mainHandler.post {
             whisperView?.visibility = if (active) View.VISIBLE else View.GONE
         } }
@@ -356,18 +367,12 @@ object SedaVoicePanel {
 
     private fun resetMic() {
         waveView?.listening = false
-        chipView?.text = "tinyasr زنده  •  شنوا نهایی  •  فقط فارسی"
+        chipView?.text = "tinyasr زنده  •  آفلاین روی گوشی  •  فقط فارسی"
         micView?.text = "🎤"
         micView?.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(0xFF2196F3.toInt())
         }
-    }
-
-    private fun drainPendingReplacement(ime: LatinIME) {
-        val p = pendingReplacement ?: return
-        pendingReplacement = null
-        applyReplacement(ime, p)
     }
 
     private fun fold(s: String): String = buildString(s.length) {
@@ -379,11 +384,6 @@ object SedaVoicePanel {
             'ؤ' -> 'و'
             else -> ch
         })
-    }
-
-    private fun applyReplacement(ime: LatinIME, text: String) {
-        val plan = delivery.planReplacement(text) ?: return
-        execute(ime, plan)
     }
 
     /**
@@ -448,7 +448,13 @@ object SedaVoicePanel {
             while (i > 0 && cur[i - 1] in ".,!?؟،؛:…»\"')") i--
             while (i > 0 && cur[i - 1] != ' ' && cur[i - 1] != '\n') i--
             val trimmed = cur.substring(0, i).trimEnd()
-            delivery.planPartial(trimmed)?.let { execute(ime, it) }
+            val plan = delivery.planPartial(trimmed)
+            if (plan == null || execute(ime, plan)) {
+                // Recycle the engine segment keeping the trimmed text
+                // as frozen prefix, or the next cumulative partial
+                // would resurrect the deleted word.
+                if (listening) engine?.restartSegmentKeeping(trimmed)
+            }
             return
         }
         val before = runCatching { ic.getTextBeforeCursor(200, 0)?.toString() }
