@@ -219,19 +219,43 @@ class VoiceTextDeliveryTest {
     }
 
     @Test
-    fun guardAppendsFinalWhenBeforeCursorIsEmptyInSameField() {
-        // 0.3.0 log session 2: guard CLEAR oldChars=27 beforeChars=0
-        // skip-append lost the text. Same field -> append final once.
-        val action = DeliveryGuard.decide(
-            kind = VoiceTextDelivery.Kind.FINAL,
-            oldText = "متن گفته شده در نشست دوم",
-            newText = "متن گفته شده در نشست دوم",
-            before = "",
-            after = "",
-            sameField = true,
-            sensitive = false,
+    fun guardNeverAppendsFinalIntoEmptyField() {
+        // 0.3.5 device log 20:35 exactly: partials to 47 chars, user
+        // sent mid-recording, field cleared, panel-hide committed
+        // with append_final and the sent message reappeared. Empty
+        // before-cursor = sent/cleared until proven otherwise:
+        // drop, never append — for every final reason.
+        for (allowed in listOf(true, false)) {
+            val action = DeliveryGuard.decide(
+                kind = VoiceTextDelivery.Kind.FINAL,
+                oldText = "دارم تست می‌کنم موقع ضبط دارم برات ارسال می‌کنم",
+                newText = "دارم تست می‌کنم موقع ضبط دارم برات ارسال می‌کنم",
+                before = "",
+                after = "",
+                sameField = true,
+                sensitive = false,
+                appendFinalAllowed = allowed,
+            )
+            assertEquals(DeliveryGuard.Action.DROP_SENT_OR_CLEARED, action)
+        }
+        // Displayed text proven still in the same field -> exact
+        // replace commits once (normal panel-hide, not sent).
+        val shown = "دارم تست می‌کنم موقع ضبط دارم برات ارسال می‌کنم"
+        assertEquals(
+            DeliveryGuard.Action.EXACT_REPLACE,
+            DeliveryGuard.decide(
+                kind = VoiceTextDelivery.Kind.FINAL,
+                oldText = shown, newText = shown,
+                before = shown, after = "",
+                sameField = true, sensitive = false,
+            )
         )
-        assertEquals(DeliveryGuard.Action.APPEND_FINAL, action)
+        // Send-clear detection: empty composing span (0,0) counts,
+        // not only absent (-1,-1); own partial cursor does not.
+        assertEquals(true, SendClose.isSendClear(47, 0, 0, 0, 0))
+        assertEquals(true, SendClose.isSendClear(47, 0, 0, -1, -1))
+        assertEquals(false, SendClose.isSendClear(47, 47, 47, 0, 47))
+        assertEquals(false, SendClose.isSendClear(47, 0, 0, 0, 47))
     }
 
     @Test
@@ -280,24 +304,19 @@ class VoiceTextDeliveryTest {
         assertNull(d.planPartial("پیام گفته شده ادامه"))
         assertNull(d.planClear())
         assertEquals("", e.text)
-        // Guard backstop: a BUTTON final with the text gone drops
-        // instead of append-resurrecting it; APP_SWITCH may rescue.
-        assertEquals(
-            DeliveryGuard.Action.DROP_SENT_OR_CLEARED,
-            DeliveryGuard.decide(
-                VoiceTextDelivery.Kind.FINAL, "پیام", "پیام",
-                before = "", after = "", sameField = true,
-                sensitive = false, appendFinalAllowed = false,
+        // Guard backstop (0.3.5): a final with the text gone drops
+        // instead of append-resurrecting it, whatever the reason —
+        // BUTTON, SILENCE, APP_SWITCH panel-hide alike.
+        for (allowed in listOf(false, true)) {
+            assertEquals(
+                DeliveryGuard.Action.DROP_SENT_OR_CLEARED,
+                DeliveryGuard.decide(
+                    VoiceTextDelivery.Kind.FINAL, "پیام", "پیام",
+                    before = "", after = "", sameField = true,
+                    sensitive = false, appendFinalAllowed = allowed,
+                )
             )
-        )
-        assertEquals(
-            DeliveryGuard.Action.APPEND_FINAL,
-            DeliveryGuard.decide(
-                VoiceTextDelivery.Kind.FINAL, "پیام", "پیام",
-                before = "", after = "", sameField = true,
-                sensitive = false, appendFinalAllowed = true,
-            )
-        )
+        }
         // A fresh session after send starts clean.
         d.reset()
         deliver(d, e, d.planPartial("پیام تازه"))

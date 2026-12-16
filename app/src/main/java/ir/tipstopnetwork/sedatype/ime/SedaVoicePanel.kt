@@ -83,7 +83,19 @@ object SedaVoicePanel {
                 delivery.displayedText.length,
                 newSelStart, newSelEnd, composingSpanStart, composingSpanEnd,
             )
-        ) return
+        ) {
+            // Diagnostic (0.3.5): a collapse to selection 0 that did
+            // not match send-clear is exactly what the next device
+            // log must show — positions only, never text.
+            if (newSelStart == 0 && delivery.displayedText.isNotEmpty()) {
+                ErrLog.log(ime, "voice",
+                    "selection-collapse displayedChars=${delivery.displayedText.length} " +
+                    "sel=$newSelStart..$newSelEnd " +
+                    "composing=$composingSpanStart..$composingSpanEnd " +
+                    "action=not-send-clear")
+            }
+            return
+        }
         ErrLog.log(ime, "voice",
             "send-close displayedChars=${delivery.displayedText.length} " +
             "action=close-session drop-late-final")
@@ -517,12 +529,22 @@ object SedaVoicePanel {
             }
             val plan = delivery.planPartial(text)
             if (plan != null && !execute(ime, plan)) {
-                statusView?.text = "متن در ویرایشگر تغییر کرد؛ متن گفته‌شده یک بار ثبت می‌شود"
-                // Keep accepting: the engine final still arrives and
-                // the guard fallback commits it once into the same
-                // field instead of losing it (0.3.0 log session 2).
+                // The displayed text is no longer provably in the
+                // field (sent/cleared mid-recording, or user edit).
+                // Close the session safely: no late partial/final of
+                // this session writes anything, so sent text cannot
+                // come back through an APP_SWITCH append (0.3.5).
+                ErrLog.log(ime, "voice",
+                    "delivery-failed-close displayedChars=${delivery.displayedText.length} " +
+                    "action=close-session drop-late-final")
+                delivery.closeAfterSend()
+                accepting = false
                 listening = false
-                runCatching { engine?.stopListening(DictationStopReason.APP_SWITCH) }
+                stopRequested = false
+                currentSessionId = 0L
+                runCatching { engine?.stopListening(DictationStopReason.CANCEL) }
+                resetMic()
+                statusView?.text = "متن در ویرایشگر تغییر کرد؛ ضبط بسته شد"
                 return
             }
             if (text.isNotBlank()) statusView?.text = text.take(120)

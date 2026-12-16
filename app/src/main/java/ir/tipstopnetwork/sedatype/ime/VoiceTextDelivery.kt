@@ -227,12 +227,8 @@ object DeliveryGuard {
         sameField: Boolean,
         sensitive: Boolean,
         /**
-         * 0.3.4: append-rescue is only for an APP_SWITCH final
-         * whose composing span the app switch finished. A final
-         * arriving while the user is still in the field (BUTTON /
-         * SILENCE) with the displayed text gone means the message
-         * was sent or the field cleared — appending would put the
-         * sent text back, so it drops instead.
+         * Kept for call-site compatibility; since 0.3.5 it no
+         * longer enables append-rescue (see below).
          */
         appendFinalAllowed: Boolean = true,
     ): Action {
@@ -252,8 +248,18 @@ object DeliveryGuard {
                 (fold(afterText).startsWith(fold(oldText)) ||
                     (newText.isNotEmpty() && fold(afterText).startsWith(fold(newText))))
             if (before.isNullOrEmpty() && !oldAfterCursor) {
-                return if (appendFinalAllowed) Action.APPEND_FINAL
-                else Action.DROP_SENT_OR_CLEARED
+                // 0.3.5 device log 20:35: the user sent mid-recording,
+                // the field cleared, then panel-hide committed the
+                // displayed 47 chars with append_final straight back
+                // into the empty field («دوباره برگشت»). An empty
+                // before-cursor cannot distinguish "app switch ate
+                // the composing span" from "message sent / field
+                // cleared", and Armin's hard rule is sent text never
+                // returns. So append-rescue is gone: a final may
+                // only write when the displayed text is proven still
+                // in this field (exact replace above). The drop is
+                // logged with its reason by the surface.
+                return Action.DROP_SENT_OR_CLEARED
             }
         }
         return Action.DROP_MISMATCH
@@ -294,5 +300,9 @@ object SendClose {
     ): Boolean =
         displayedChars > 0 &&
             newSelStart == 0 && newSelEnd == 0 &&
-            composingSpanStart < 0 && composingSpanEnd < 0
+            // No composing text left: span absent (-1,-1) or empty
+            // (0,0) — apps differ in what a cleared field reports,
+            // and the strict (-1,-1) check missed the real send on
+            // device (0.3.4 log 20:35, no send-close line).
+            (composingSpanStart < 0 || composingSpanStart == composingSpanEnd)
 }
