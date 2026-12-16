@@ -13,8 +13,8 @@ android {
         applicationId = "ir.tipstopnetwork.sedatype.heli"
         minSdk = 21
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.3.4"
+        versionCode = 11
+        versionName = "0.3.5"
         ndk {
             abiFilters.clear()
             // SedaType 0.2.3 lightening: arm64 only (Armin's pissarro);

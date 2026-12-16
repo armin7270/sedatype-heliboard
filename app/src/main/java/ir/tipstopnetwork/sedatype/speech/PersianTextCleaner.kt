@@ -12,7 +12,8 @@ package ir.tipstopnetwork.sedatype.speech
  * ever joins across a punctuation boundary. Runs once per final, so it
  * is allocation-light: a couple of linear passes, no regex.
  *
- * Branch 3 first slice (0.3.4, «متن زنده به سبک تلگرام»): spoken
+ * Branch 3 (0.3.4 first slice, 0.3.5 device fixes, «متن زنده به
+ * سبک تلگرام»): spoken
  * punctuation commands and Persian digits, final text only, inside
  * the dictation contract — never keyboard autocorrect (removed),
  * no lexicon/Shenava/voting. Spoken marks convert ONLY where the
@@ -36,7 +37,34 @@ object PersianTextCleaner {
         "نشین", "صحبت", "پیمان", "دوره", "فکر", "دل"
     )
 
-
+    /**
+     * Present-tense verb forms that may arrive glued to می/نمی
+     * («نمیرم», «میروم» — 0.3.5 device test). Whitelist only: the
+     * remainder after the prefix must be exactly one of these, so
+     * ordinary words («میراث», «نمیکت», «میدان», «میوه») never split.
+     */
+    private val VERB_FORMS = setOf(
+        "روم", "روی", "رود", "رویم", "روید", "روند",
+        "رم", "ری", "ره", "ریم", "رید", "رن",
+        "دانم", "دانی", "داند", "دانیم", "دانید", "دانند",
+        "توانم", "توانی", "تواند", "توانیم", "توانید", "توانند",
+        "خواهم", "خواهی", "خواهد", "خواهیم", "خواهید", "خواهند",
+        "کنم", "کنی", "کند", "کنیم", "کنید", "کنند",
+        "شوم", "شوی", "شود", "شویم", "شوید", "شوند",
+        "گویم", "گویی", "گوید", "گوییم", "گویید", "گویند",
+        "آیم", "آیی", "آید", "آییم", "آیید", "آیند",
+        "گیرم", "گیری", "گیرد", "گیریم", "گیرید", "گیرند",
+        "زنم", "زنی", "زند", "زنیم", "زنید", "زنند",
+        "خورم", "خوری", "خورد", "خوریم", "خورید", "خورند",
+        "بینم", "بینی", "بیند", "بینیم", "بینید", "بینند",
+        "نویسم", "نویسی", "نویسد", "نویسیم", "نویسید", "نویسند",
+        "نشینم", "نشینی", "نشیند", "نشینیم", "نشینید", "نشینند",
+        "مانم", "مانی", "ماند", "مانیم", "مانید", "مانند",
+        "رسم", "رسی", "رسد", "رسیم", "رسید", "رسند",
+        "دهم", "دهی", "دهد", "دهیم", "دهید", "دهند",
+        "برم", "بری", "برد", "بریم", "برید", "برند",
+        "خرم", "خری", "خرد", "خریم", "خرید", "خرند"
+    )
 
     fun clean(input: String): String {
         if (input.isBlank()) return ""
@@ -104,6 +132,28 @@ object PersianTextCleaner {
                     stats.zwnj++
                     i++ // consumed the next token too
                 }
+                // Residue of a spoken command the engine half-applied
+                // (0.3.5 device test: «حالت چطوره؟ سوال» — the mark
+                // arrived but the command word stayed). A trailing
+                // command word whose mark already sits on the
+                // previous token is dropped, never duplicated.
+                // «سوال» as an ordinary mid-sentence word («یه سوال
+                // دارم») is untouched: it is not last / no mark before.
+                i == cores.lastIndex && outCores.isNotEmpty() &&
+                    residueMark(core) != null &&
+                    outPuncts.last().contains(residueMark(core)!!) -> {
+                    stats.spokenPunct++
+                }
+                // «؟ علامت سوال» / «! علامت تعجب»: whole two-token
+                // command left after its own mark -> drop both.
+                core == "علامت" && punct.isEmpty() &&
+                    i + 1 == cores.lastIndex &&
+                    residueMark(cores[i + 1]) != null &&
+                    outCores.isNotEmpty() &&
+                    outPuncts.last().contains(residueMark(cores[i + 1])!!) -> {
+                    stats.spokenPunct++
+                    i++ // consumed «سوال»/«تعجب» too
+                }
                 // Spoken punctuation command (branch 3): converts
                 // only at the end of the final or when the command
                 // token carries its own mark; a bare mid-sentence
@@ -138,7 +188,12 @@ object PersianTextCleaner {
                     stats.zwnj++
                 }
                 else -> {
-                    outCores.add(core)
+                    // Glued می/نمی + whitelisted verb («نمیرم» ->
+                    // «نمی‌رم», «میروم» -> «می‌روم»); ordinary words
+                    // whose remainder is not a verb form stay whole.
+                    val joined = joinedPrefix(core)
+                    if (joined != null) stats.zwnj++
+                    outCores.add(joined ?: core)
                     outPuncts.add(punct)
                 }
             }
@@ -199,6 +254,26 @@ object PersianTextCleaner {
 
     @Volatile var lastPunctStats: PunctStats = PunctStats()
         private set
+
+    /** Mark a trailing command word would duplicate, or null. */
+    private fun residueMark(core: String): String? = when (core) {
+        "نقطه" -> "."
+        "ویرگول" -> "،"
+        "سوال", "سؤال" -> "؟"
+        "تعجب" -> "!"
+        else -> null
+    }
+
+    /** «نمیرم» -> «نمی‌رم» for whitelisted verb forms only. */
+    private fun joinedPrefix(core: String): String? {
+        for (prefix in listOf("نمی", "می")) {
+            if (core.startsWith(prefix)) {
+                val rest = core.substring(prefix.length)
+                if (rest in VERB_FORMS) return prefix + ZWNJ + rest
+            }
+        }
+        return null
+    }
 
     /**
      * Spoken punctuation command -> mark, or null when [core] is not

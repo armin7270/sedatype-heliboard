@@ -90,6 +90,63 @@ class PersianTextCleanerTest {
     }
 
     @Test
+    fun branch3DeviceGluedMiNamiVerbs() {
+        // 0.3.5 device test 1 exactly: «نمی روم خانه ها نقطه» was
+        // dictated and «نمیرم خانه‌ها نقطه» arrived — glued نمی+رم
+        // and the trailing spoken «نقطه» both missed cleanup.
+        // Decision: «نمیرم» is نمی+رم (colloquial), so «نمی‌رم».
+        assertEquals("نمی${zwnj}رم خانه${zwnj}ها.",
+            PersianTextCleaner.clean("نمیرم خانه‌ها نقطه"))
+        assertEquals("نمی${zwnj}رم", PersianTextCleaner.clean("نمی رم"))
+        assertEquals("نمی${zwnj}روم", PersianTextCleaner.clean("نمیروم"))
+        assertEquals("می${zwnj}روم", PersianTextCleaner.clean("میروم"))
+        assertEquals("می${zwnj}روم", PersianTextCleaner.clean("می روم"))
+        assertEquals("نمی${zwnj}دانم", PersianTextCleaner.clean("نمیدانم"))
+        // Negative: ordinary words starting with می/نمی never split.
+        assertEquals("میراث", PersianTextCleaner.clean("میراث"))
+        assertEquals("نمیکت", PersianTextCleaner.clean("نمیکت"))
+        assertEquals("میدان میوه", PersianTextCleaner.clean("میدان میوه"))
+    }
+
+    @Test
+    fun branch3DeviceQuestionResidueDropped() {
+        // 0.3.5 device test 2 exactly: «حالت چطوره علامت سؤال» was
+        // dictated and «حالت چطوره؟ سوال» arrived — mark present,
+        // command word left behind. One clean «؟», no residue.
+        assertEquals("حالت چطوره؟",
+            PersianTextCleaner.clean("حالت چطوره؟ سوال"))
+        assertEquals("حالت چطوره؟",
+            PersianTextCleaner.clean("حالت چطوره ؟ سوال"))
+        assertEquals("حالت چطوره؟",
+            PersianTextCleaner.clean("حالت چطوره علامت سوال"))
+        assertEquals("حالت چطوره؟",
+            PersianTextCleaner.clean("حالت چطوره علامت سؤال"))
+        assertEquals("حالت چطوره؟",
+            PersianTextCleaner.clean("حالت چطوره؟ علامت سوال"))
+        assertEquals("تمام شد.",
+            PersianTextCleaner.clean("تمام شد. نقطه"))
+        // Negative: «سوال» as an ordinary word stays.
+        assertEquals("یه سوال دارم",
+            PersianTextCleaner.clean("یه سوال دارم"))
+        assertEquals("این سوال سخته",
+            PersianTextCleaner.clean("این سوال سخته"))
+    }
+
+    @Test
+    fun branch3CleanerIsIdempotent() {
+        // Engine final is cleaned in DictationEngine and again in
+        // planFinal (all commit paths) — second pass must be a no-op.
+        for (raw in listOf(
+            "نمیرم خانه‌ها نقطه", "حالت چطوره؟ سوال",
+            "نمی روم خانه ها", "تمام شد نقطه", "ساعت 5 و 30 دقیقه",
+            "این نقطه شروع کار بود", "یه سوال دارم",
+        )) {
+            val once = PersianTextCleaner.clean(raw)
+            assertEquals(once, PersianTextCleaner.clean(once))
+        }
+    }
+
+    @Test
     fun blankStaysBlank() {
         assertEquals("", PersianTextCleaner.clean("   "))
     }

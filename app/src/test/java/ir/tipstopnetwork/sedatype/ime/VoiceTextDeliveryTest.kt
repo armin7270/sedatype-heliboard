@@ -305,6 +305,40 @@ class VoiceTextDeliveryTest {
     }
 
     @Test
+    fun panelHideCommitCleansBranch3TextOnce() {
+        // 0.3.5 device tests exactly: panel-hide/APP_SWITCH commits
+        // the displayed partial through planFinal(displayed); the
+        // branch-3 cleanup must run on this path too, not only on
+        // the engine final. «نمیرم خانه‌ها نقطه» -> «نمی‌رم خانه‌ها.»
+        val d = VoiceTextDelivery()
+        val e = HostileEditor()
+        deliver(d, e, d.planPartial("نمیرم خانه‌ها نقطه"))
+        val plan = d.planFinal(d.displayedText) // panel-hide path
+        assertEquals("نمی‌رم خانه‌ها.", plan!!.newText)
+        assertEquals(true, deliver(d, e, plan))
+        assertEquals("نمی‌رم خانه‌ها.", e.text)
+        assertNull(d.planFinal(d.displayedText))
+
+        // «حالت چطوره؟ سوال» -> one clean «؟», no residue word.
+        val d2 = VoiceTextDelivery()
+        val e2 = HostileEditor()
+        deliver(d2, e2, d2.planPartial("حالت چطوره؟ سوال"))
+        val plan2 = d2.planFinal(d2.displayedText)
+        assertEquals("حالت چطوره؟", plan2!!.newText)
+        assertEquals(true, deliver(d2, e2, plan2))
+        assertEquals("حالت چطوره؟", e2.text)
+
+        // Empty-final snapshot path is cleaned too.
+        val d3 = VoiceTextDelivery()
+        val e3 = HostileEditor()
+        deliver(d3, e3, d3.planPartial("میروم خانه ها نقطه"))
+        val plan3 = d3.planFinal("")
+        assertEquals("می‌روم خانه‌ها.", plan3!!.newText)
+        assertEquals(true, deliver(d3, e3, plan3))
+        assertEquals("می‌روم خانه‌ها.", e3.text)
+    }
+
+    @Test
     fun guardDropsFinalIntoChangedOrSensitiveField() {
         assertEquals(
             DeliveryGuard.Action.DROP_FIELD_CHANGED,

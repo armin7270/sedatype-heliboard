@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package ir.tipstopnetwork.sedatype.ime
 
+import ir.tipstopnetwork.sedatype.speech.PersianTextCleaner
+
 /**
  * Pure delivery state machine for cumulative dictation hypotheses.
  *
@@ -122,17 +124,29 @@ class VoiceTextDelivery {
      * the displayed text commits exactly once instead. A final at
      * least as long as the displayed text is a genuine full
      * revision/extension and replaces it as before.
+     *
+     * 0.3.5 branch-3 device fixes: EVERY commit path goes through
+     * here — engine final, panel-hide/APP_SWITCH, error close,
+     * empty-final snapshot, keep-displayed — so the branch-3
+     * cleanup (ZWNJ, spoken punctuation, Persian digits) is applied
+     * to the effective text right here, exactly once. Before, only
+     * the engine final was cleaned in DictationEngine, so a
+     * panel-hide commit kept the raw partial («نمیرم خانه‌ها نقطه»,
+     * «حالت چطوره؟ سوال»). The cleaner is idempotent, so an
+     * already-cleaned engine final passes through unchanged.
      */
     fun planFinal(text: String): Plan? {
         if (finalDelivered || closedAfterSend) return null
         val shown = displayedText.ifEmpty { lastNonEmptySnapshot }
         val shorter = text.isNotEmpty() && shown.isNotEmpty() &&
             text.length < shown.length
-        val effective = when {
+        val raw = when {
             text.isEmpty() -> lastNonEmptySnapshot
             shorter -> shown
             else -> text
         }
+        val effective = if (raw.isEmpty()) raw
+            else PersianTextCleaner.clean(raw)
         return Plan(
             displayedText, effective, commit = true, kind = Kind.FINAL,
             keptDisplayedOverShorterFinal = shorter,
