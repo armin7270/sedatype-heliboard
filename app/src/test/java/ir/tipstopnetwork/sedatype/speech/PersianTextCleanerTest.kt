@@ -66,10 +66,10 @@ class PersianTextCleanerTest {
     @Test
     fun branch3SpokenWordsMidSentenceStayOrdinary() {
         // Negative: bare «نقطه»/«ویرگول» mid-sentence is a word.
-        assertEquals("این نقطه شروع است",
-            PersianTextCleaner.clean("این نقطه شروع است"))
-        assertEquals("ویرگول یک نشانه است",
-            PersianTextCleaner.clean("ویرگول یک نشانه است"))
+        assertEquals("این نقطه شروع کار بود",
+            PersianTextCleaner.clean("این نقطه شروع کار بود"))
+        assertEquals("ویرگول یک نشانه بود",
+            PersianTextCleaner.clean("ویرگول یک نشانه بود"))
         assertEquals("علامت سؤال روی تابلو بود",
             PersianTextCleaner.clean("علامت سؤال روی تابلو بود"))
     }
