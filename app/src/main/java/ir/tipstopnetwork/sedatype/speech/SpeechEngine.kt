@@ -76,10 +76,11 @@ interface SpeechEngine {
     fun startListening(listener: Listener): Long
 
     /**
-     * Stop the running session. BUTTON/SILENCE deliver the final text;
-     * APP_SWITCH cancels (the surface clears the live partial and
-     * nothing is committed). Either way the session closes cleanly and
-     * can never emit again.
+     * Stop the running session. BUTTON/SILENCE/APP_SWITCH deliver the
+     * final text exactly once (0.3.1: closing the panel or switching
+     * apps must not swallow spoken text); only an explicit CANCEL
+     * closes without a final. Either way the session closes cleanly
+     * and can never emit again.
      */
     fun stopListening(reason: DictationStopReason = DictationStopReason.BUTTON)
 
@@ -1026,6 +1027,18 @@ class DictationEngine(context: Context) : SpeechEngine {
             }
 
             override fun onFinal(text: String, reason: DictationStopReason) {
+                if (!reason.deliversFinal()) {
+                    // Explicit cancel (e.g. panel hide already
+                    // committed the displayed text synchronously):
+                    // never emit a second final for this session.
+                    ErrLog.log(
+                        appContext, "engine",
+                        "final session=${contract.sessionId} reason=$reason " +
+                            "committed=false source=cancelled"
+                    )
+                    contract.onError("", reason)?.let { listener.onEvent(it) }
+                    return
+                }
                 val locked = LangLock.filter(text)
                 droppedLatin += locked.droppedTokens
                 // Light deterministic normalization only — no lexicon,

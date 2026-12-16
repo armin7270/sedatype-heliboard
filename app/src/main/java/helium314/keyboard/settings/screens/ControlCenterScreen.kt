@@ -31,6 +31,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,14 +61,18 @@ import helium314.keyboard.settings.preferences.SwitchPreference
 import ir.tipstopnetwork.sedatype.ime.KbSettings
 import ir.tipstopnetwork.sedatype.ime.ThemeMode
 import ir.tipstopnetwork.sedatype.ime.WhisperSetting
+import ir.tipstopnetwork.sedatype.speech.AppUpdateLogic
+import ir.tipstopnetwork.sedatype.speech.AppUpdater
 import ir.tipstopnetwork.sedatype.speech.DictationEngine
 import ir.tipstopnetwork.sedatype.speech.DictationEvent
 import ir.tipstopnetwork.sedatype.speech.DictationStopReason
 import ir.tipstopnetwork.sedatype.speech.ErrLog
 import ir.tipstopnetwork.sedatype.speech.ModelStore
+import ir.tipstopnetwork.sedatype.speech.RemoteVersion
 import ir.tipstopnetwork.sedatype.speech.SpeechEngine
 import ir.tipstopnetwork.sedatype.theme.PeakMarkView
 import kotlinx.coroutines.Dispatchers
+import java.io.File
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -106,6 +111,78 @@ fun ControlCenterScreen(
     }
     var downloadStatus by remember { mutableStateOf<String?>(null) }
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    // In-app update (0.3.1): light auto-check on open + manual check.
+    // A failed check says so honestly; "up to date" only after a
+    // successful check that found nothing newer.
+    var updateRemote by remember { mutableStateOf<RemoteVersion?>(null) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateCheckFailed by remember { mutableStateOf(false) }
+    var updateChecked by remember { mutableStateOf(false) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf<Int?>(null) }
+    var updateFile by remember { mutableStateOf<File?>(null) }
+    var updateInstallNote by remember { mutableStateOf<Int?>(null) }
+    val installedVersion = remember { AppUpdater.installedVersionName(ctx) }
+    val installedCode = remember { AppUpdater.installedVersionCode(ctx) }
+
+    fun checkUpdate() {
+        if (updateChecking || updateDownloading) return
+        updateChecking = true
+        updateCheckFailed = false
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { AppUpdater.check() }
+            updateChecking = false
+            result.onSuccess { remote ->
+                updateChecked = true
+                updateRemote = remote
+                ErrLog.log(ctx, "update",
+                    "check ok remote=${remote.versionName} code=${remote.versionCode} installed=$installedCode")
+            }.onFailure {
+                updateCheckFailed = true
+                ErrLog.log(ctx, "update", "check failed: ${it.message}")
+            }
+        }
+    }
+
+    fun downloadAndInstall() {
+        val remote = updateRemote ?: return
+        if (updateDownloading) return
+        val ready = updateFile
+        if (ready != null && ready.exists()) {
+            updateInstallNote = when (AppUpdater.install(ctx, ready)) {
+                AppUpdater.InstallResult.OPENED -> R.string.sedatype_update_installer_opened
+                AppUpdater.InstallResult.NEED_PERMISSION -> R.string.sedatype_update_need_permission
+                AppUpdater.InstallResult.FAILED -> R.string.sedatype_update_download_failed
+            }
+            return
+        }
+        updateDownloading = true
+        updateProgress = null
+        updateInstallNote = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                AppUpdater.download(ctx, remote) { percent ->
+                    scope.launch(Dispatchers.Main) { updateProgress = percent }
+                }
+            }
+            updateDownloading = false
+            updateProgress = null
+            result.onSuccess { file ->
+                updateFile = file
+                updateInstallNote = when (AppUpdater.install(ctx, file)) {
+                    AppUpdater.InstallResult.OPENED -> R.string.sedatype_update_installer_opened
+                    AppUpdater.InstallResult.NEED_PERMISSION -> R.string.sedatype_update_need_permission
+                    AppUpdater.InstallResult.FAILED -> R.string.sedatype_update_download_failed
+                }
+            }.onFailure {
+                updateInstallNote = R.string.sedatype_update_download_failed
+                ErrLog.log(ctx, "update", "download failed: ${it.message}")
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { checkUpdate() }
+
     var testStatus by remember { mutableStateOf<String?>(null) }
     var testListening by remember { mutableStateOf(false) }
     val testEngine = remember { DictationEngine(ctx) }
@@ -175,6 +252,70 @@ fun ControlCenterScreen(
                             )
                         }
                     }
+                }
+
+                PreferenceCategory(title = "🔄 " + stringResource(R.string.sedatype_update_title))
+                Preference(
+                    name = stringResource(R.string.sedatype_update_current, installedVersion),
+                    description = stringResource(R.string.sedatype_update_desc),
+                    onClick = { },
+                )
+                val remote = updateRemote
+                val updateAvailable = remote != null &&
+                    AppUpdateLogic.isUpdateAvailable(remote, installedCode)
+                when {
+                    updateChecking -> Text(
+                        stringResource(R.string.sedatype_update_checking),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                    updateCheckFailed -> Text(
+                        stringResource(R.string.sedatype_update_check_failed),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                    updateAvailable -> Text(
+                        stringResource(R.string.sedatype_update_available, remote!!.versionName),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold)
+                    updateChecked -> Text(
+                        stringResource(R.string.sedatype_update_up_to_date),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                if (updateDownloading) {
+                    val percent = updateProgress
+                    Text(
+                        if (percent != null && percent >= 0)
+                            stringResource(R.string.sedatype_update_downloading, percent)
+                        else stringResource(R.string.sedatype_update_downloading_unknown),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                    LinearProgressIndicator(
+                        progress = { ((percent ?: 0).coerceIn(0, 100)) / 100f },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+                updateInstallNote?.let { note ->
+                    Text(stringResource(note),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                if (updateAvailable) {
+                    Button(
+                        onClick = { downloadAndInstall() },
+                        enabled = !updateDownloading,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(stringResource(
+                            R.string.sedatype_update_download_install, remote!!.versionName))
+                    }
+                }
+                Button(
+                    onClick = { checkUpdate() },
+                    enabled = !updateChecking && !updateDownloading,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(stringResource(R.string.sedatype_update_check))
                 }
 
                 PreferenceCategory(title = "🎨 ظاهر")

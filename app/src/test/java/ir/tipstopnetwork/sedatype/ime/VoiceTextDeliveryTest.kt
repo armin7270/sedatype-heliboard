@@ -121,4 +121,83 @@ class VoiceTextDeliveryTest {
         assertEquals("سلام ", e.text)
         assertNull(d.planClear())
     }
+
+    @Test
+    fun appSwitchCommitsDisplayedTextOnceAndSendDoesNotBringItBack() {
+        // 0.3.0 log session 1: partials 3->8->15 chars, then CLEAR.
+        // Panel hide now planFinal(displayed) exactly once.
+        val d = VoiceTextDelivery()
+        val e = HostileEditor()
+        deliver(d, e, d.planPartial("سلام"))
+        deliver(d, e, d.planPartial("سلام دنیا امروز"))
+        val displayed = d.displayedText
+        assertEquals(true, deliver(d, e, d.planFinal(displayed)))
+        assertEquals("سلام دنیا امروز", e.text)
+        assertNull(d.planFinal(displayed))
+        assertNull(d.planClear())
+        // Message sent; a fresh session starts clean, old text stays gone.
+        e.text = ""
+        d.reset()
+        deliver(d, e, d.planPartial("پیام تازه"))
+        assertEquals("پیام تازه", e.text)
+    }
+
+    @Test
+    fun guardAppendsFinalWhenBeforeCursorIsEmptyInSameField() {
+        // 0.3.0 log session 2: guard CLEAR oldChars=27 beforeChars=0
+        // skip-append lost the text. Same field -> append final once.
+        val action = DeliveryGuard.decide(
+            kind = VoiceTextDelivery.Kind.FINAL,
+            oldText = "متن گفته شده در نشست دوم",
+            newText = "متن گفته شده در نشست دوم",
+            before = "",
+            after = "",
+            sameField = true,
+            sensitive = false,
+        )
+        assertEquals(DeliveryGuard.Action.APPEND_FINAL, action)
+    }
+
+    @Test
+    fun guardDropsFinalIntoChangedOrSensitiveField() {
+        assertEquals(
+            DeliveryGuard.Action.DROP_FIELD_CHANGED,
+            DeliveryGuard.decide(
+                VoiceTextDelivery.Kind.FINAL, "متن", "متن",
+                before = "", after = "", sameField = false, sensitive = false,
+            )
+        )
+        assertEquals(
+            DeliveryGuard.Action.DROP_SENSITIVE,
+            DeliveryGuard.decide(
+                VoiceTextDelivery.Kind.FINAL, "متن", "متن",
+                before = "", after = "", sameField = true, sensitive = true,
+            )
+        )
+        // Cursor moved to start, old text still after it: no duplicate.
+        assertEquals(
+            DeliveryGuard.Action.DROP_MISMATCH,
+            DeliveryGuard.decide(
+                VoiceTextDelivery.Kind.FINAL, "متن قبلی", "متن قبلی",
+                before = "", after = "متن قبلی ادامه", sameField = true,
+                sensitive = false,
+            )
+        )
+        // Partials never blind-append when old text is gone.
+        assertEquals(
+            DeliveryGuard.Action.DROP_MISMATCH,
+            DeliveryGuard.decide(
+                VoiceTextDelivery.Kind.PARTIAL, "متن", "متن بیشتر",
+                before = "", after = "", sameField = true, sensitive = false,
+            )
+        )
+        // Normal exact replacement still wins.
+        assertEquals(
+            DeliveryGuard.Action.EXACT_REPLACE,
+            DeliveryGuard.decide(
+                VoiceTextDelivery.Kind.FINAL, "متن", "متن کامل",
+                before = "متن", after = "", sameField = true, sensitive = false,
+            )
+        )
+    }
 }

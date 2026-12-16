@@ -32,9 +32,20 @@ enum class DictationState {
 enum class DictationStopReason {
     SILENCE,     // سکوت طولانی بعد از گفتار
     BUTTON,      // دکمهٔ توقف
-    APP_SWITCH,  // تغییر برنامه / بسته‌شدن پنل (لغو، بدون commit)
+    APP_SWITCH,  // تغییر برنامه / بسته‌شدن پنل / بازشدن لاگ و تنظیمات
     MIC_LOST,    // قطع میکروفون / خطای ضبط
     ERROR,       // خطای موتور
+    CANCEL,      // لغو صریح (تنها مسیر بدون commit، جز فیلد حساس/تغییر فیلد)
+    ;
+
+    /**
+     * 0.3.1 device-log fix: APP_SWITCH used to cancel and clear the
+     * live partial, so spoken text vanished when the panel closed or
+     * the user opened the log. Every stop except an explicit CANCEL
+     * delivers the final text exactly once; the surface still refuses
+     * to write into a sensitive field or a different target field.
+     */
+    fun deliversFinal(): Boolean = this != CANCEL
 }
 
 /**
@@ -76,9 +87,9 @@ sealed class DictationEvent {
     ) : DictationEvent()
 
     /**
-     * Session closed without a final. [reason] APP_SWITCH means the
-     * surface cancelled (clear the live partial, commit nothing);
-     * MIC_LOST/ERROR carry a user-visible [message].
+     * Session closed without a final: explicit CANCEL, or a stop with
+     * no spoken text at all. APP_SWITCH with text arrives as [Final],
+     * never as an error that clears the partial.
      */
     data class Error(
         override val sessionId: Long,

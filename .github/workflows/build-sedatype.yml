@@ -87,7 +87,7 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          GRADLE_OPTS="-Xmx6g" ./gradlew testDebugUnitTest --tests "*VoiceTextDeliveryTest*" --tests "*DictationContractTest*" --tests "*PersianTextCleanerTest*" --tests "*FileChecksumTest*" --stacktrace -Dorg.gradle.jvmargs=-Xmx6g 2>&1 | tee /tmp/test.log || {
+          GRADLE_OPTS="-Xmx6g" ./gradlew testDebugUnitTest --tests "*VoiceTextDeliveryTest*" --tests "*DictationContractTest*" --tests "*PersianTextCleanerTest*" --tests "*FileChecksumTest*" --tests "*AppUpdateTest*" --stacktrace -Dorg.gradle.jvmargs=-Xmx6g 2>&1 | tee /tmp/test.log || {
             echo "::error::Regression test failed — first errors:"
             MSG=$(grep -E "^e: |FAILED|error:|Exception|Caused by|What went wrong|Execution failed" /tmp/test.log | head -14 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error::$MSG"
@@ -116,7 +116,13 @@ jobs:
           cp app/build/outputs/apk/debug/SedaType-heli_*-debug.apk out/app-debug.apk
           VC=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts | head -1)
           VN=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
-          printf '{"versionCode": %s, "versionName": "%s"}\n' "$VC" "$VN" > out/version.json
+          # In-app update (0.3.1): publish APK size + SHA-256 in
+          # version.json and as a checksum asset so the app verifies
+          # the download before opening the system installer.
+          SHA=$(sha256sum out/app-debug.apk | cut -d' ' -f1)
+          SIZE=$(stat -c%s out/app-debug.apk)
+          printf '{"versionCode": %s, "versionName": "%s", "sha256": "%s", "apkSize": %s}\n' "$VC" "$VN" "$SHA" "$SIZE" > out/version.json
+          echo "$SHA  app-debug.apk" > out/app-debug.apk.sha256
           cat out/version.json
           ls -l out
           sha256sum out/app-debug.apk
@@ -126,11 +132,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest out/app-debug.apk out/version.json --clobber
-            gh release edit latest --notes "صدای من — فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork. قدم دوم ریشه و شاخه‌ها: دیکته فارسی کاملاً آفلاین با یک مسیر واحد tinyasr (متن زنده tail/open/commit، قرارداد واحد ضدتکرار، قفل فیلد رمز)؛ شنوا/رأی‌گیری/موتور آنلاین و پاس‌های سنگین حذف شدند." || true
+            gh release upload latest out/app-debug.apk out/version.json out/app-debug.apk.sha256 --clobber
+            gh release edit latest --notes "صدای من 0.3.1 — اصلاح تحویل متن بر پایه لاگ دستگاه (بستن پنل/تغییر برنامه متن گفته‌شده را یک بار commit می‌کند، دیگر ناپدید نمی‌شود) + به‌روزرسانی درون‌برنامه‌ای از مرکز کنترل (بررسی نسخه رسمی، دانلود با بررسی checksum، نصب با تأیید کاربر در نصب‌کننده سیستم). دیکته فارسی کاملاً آفلاین با یک مسیر واحد tinyasr؛ فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork." || true
           else
-            gh release create latest out/app-debug.apk out/version.json \
+            gh release create latest out/app-debug.apk out/version.json out/app-debug.apk.sha256 \
               --title "SedaType (HeliBoard fork) latest" \
-              --notes "صدای من — فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork. قدم دوم ریشه و شاخه‌ها: دیکته فارسی کاملاً آفلاین با یک مسیر واحد tinyasr (متن زنده tail/open/commit، قرارداد واحد ضدتکرار، قفل فیلد رمز)؛ شنوا/رأی‌گیری/موتور آنلاین و پاس‌های سنگین حذف شدند."
+              --notes "صدای من 0.3.1 — اصلاح تحویل متن بر پایه لاگ دستگاه (بستن پنل/تغییر برنامه متن گفته‌شده را یک بار commit می‌کند، دیگر ناپدید نمی‌شود) + به‌روزرسانی درون‌برنامه‌ای از مرکز کنترل (بررسی نسخه رسمی، دانلود با بررسی checksum، نصب با تأیید کاربر در نصب‌کننده سیستم). دیکته فارسی کاملاً آفلاین با یک مسیر واحد tinyasr؛ فورک HeliBoard (GPL-3.0) با برند TipsTopNetwork."
           fi
           gh release view latest --json assets --jq '.assets[] | "\(.name) \(.size)"'

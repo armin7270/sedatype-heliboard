@@ -91,14 +91,35 @@ class DictationContractTest {
     }
 
     @Test
-    fun appSwitchAndMicLostCloseWithoutFinal() {
+    fun appSwitchDeliversFinalExactlyOnce() {
+        // 0.3.0 device log: partials shown, then APP_SWITCH cleared
+        // them and the final was dropped — spoken text vanished.
+        // APP_SWITCH now delivers the final exactly once.
+        assertTrue(DictationStopReason.APP_SWITCH.deliversFinal())
+        assertTrue(DictationStopReason.BUTTON.deliversFinal())
+        assertTrue(DictationStopReason.SILENCE.deliversFinal())
+        assertFalse(DictationStopReason.CANCEL.deliversFinal())
+
         val a = DictationSession(6L)
         a.start()
         a.onEngineText("", "نیمه کاره")
-        val err = a.onError("", DictationStopReason.APP_SWITCH)
-        assertEquals(DictationStopReason.APP_SWITCH, err!!.reason)
+        val fin = a.onFinal("نیمه کاره", DictationStopReason.APP_SWITCH)
+        assertEquals("نیمه کاره", fin!!.text)
+        assertEquals(DictationStopReason.APP_SWITCH, fin.reason)
+        assertTrue(a.finalDelivered)
+        assertNull(a.onFinal("نیمه کاره", DictationStopReason.APP_SWITCH))
+        assertTrue(a.onEngineText("", "دوباره").isEmpty())
+    }
+
+    @Test
+    fun explicitCancelAndMicLostCloseWithoutFinal() {
+        val a = DictationSession(60L)
+        a.start()
+        a.onEngineText("", "لغو شده")
+        val err = a.onError("", DictationStopReason.CANCEL)
+        assertEquals(DictationStopReason.CANCEL, err!!.reason)
         assertFalse(a.finalDelivered)
-        assertNull(a.onFinal("نیمه کاره", DictationStopReason.BUTTON))
+        assertNull(a.onFinal("لغو شده", DictationStopReason.BUTTON))
 
         val b = DictationSession(7L)
         b.start()

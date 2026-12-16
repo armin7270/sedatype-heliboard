@@ -66,3 +66,70 @@ class VoiceTextDelivery {
         if (plan.kind == Kind.FINAL) finalDelivered = true
     }
 }
+
+/**
+ * Pure guard decision for one delivery plan (0.3.1 device-log fix).
+ *
+ * Session 2 of the 0.3.0 log: partials were shown, then the editor
+ * reported nothing before the cursor (composing finished/cleared by
+ * the app switch) and the old guard skipped the write, losing the
+ * spoken text. Rules now:
+ *  - exact old text before cursor -> replace it (the normal path);
+ *  - FINAL + same field + nothing before cursor + old/final text not
+ *    sitting after the cursor -> append-commit the final once;
+ *  - FINAL into a different field, or any write into a sensitive
+ *    field, or a partial whose old text is gone -> drop, with a
+ *    distinct reason the surface logs. Never blind-append partials.
+ */
+object DeliveryGuard {
+
+    enum class Action {
+        EXACT_REPLACE, APPEND_FINAL, DROP_FIELD_CHANGED,
+        DROP_SENSITIVE, DROP_MISMATCH,
+    }
+
+    fun decide(
+        kind: VoiceTextDelivery.Kind,
+        oldText: String,
+        newText: String,
+        before: String?,
+        after: String?,
+        sameField: Boolean,
+        sensitive: Boolean,
+    ): Action {
+        if (sensitive && kind != VoiceTextDelivery.Kind.CLEAR) {
+            return Action.DROP_SENSITIVE
+        }
+        if (oldText.isEmpty()) return Action.EXACT_REPLACE
+        if (before != null && before.length == oldText.length &&
+            fold(before) == fold(oldText)
+        ) {
+            return Action.EXACT_REPLACE
+        }
+        if (kind == VoiceTextDelivery.Kind.FINAL) {
+            if (!sameField) return Action.DROP_FIELD_CHANGED
+            val afterText = after.orEmpty()
+            val oldAfterCursor = afterText.isNotEmpty() &&
+                (fold(afterText).startsWith(fold(oldText)) ||
+                    (newText.isNotEmpty() && fold(afterText).startsWith(fold(newText))))
+            if (before.isNullOrEmpty() && !oldAfterCursor) {
+                return Action.APPEND_FINAL
+            }
+        }
+        return Action.DROP_MISMATCH
+    }
+
+    /** Same folding the panel used: ZWNJ/NBSP and Arabic letter forms. */
+    fun fold(s: String): String = buildString(s.length) {
+        for (ch in s) append(
+            when (ch) {
+                '‌', ' ' -> ' '
+                'ي' -> 'ی'
+                'ك' -> 'ک'
+                'ة' -> 'ه'
+                'ؤ' -> 'و'
+                else -> ch
+            }
+        )
+    }
+}

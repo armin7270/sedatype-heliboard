@@ -48,6 +48,10 @@ object SedaVoicePanel {
     private var stopRequested = false
     private val delivery = VoiceTextDelivery()
     private var currentSessionId: Long = 0L
+    // Identity of the field the running session belongs to, captured
+    // at start. A final may only be append-committed (guard fallback)
+    // into this same field; a different target field drops it safely.
+    private var sessionFieldKey: String? = null
     private var statusView: TextView? = null
     private var micView: TextView? = null
     private var whisperView: TextView? = null
@@ -234,12 +238,34 @@ object SedaVoicePanel {
     }
 
     fun hide(ime: LatinIME) {
-        if (listening) {
+        if (listening || accepting) {
             stopRequested = true
-            // App switch / panel close: cancel — remove the live
-            // partial, commit nothing, session closes cleanly.
-            delivery.planClear()?.let { execute(ime, it) }
-            runCatching { engine?.stopListening(DictationStopReason.APP_SWITCH) }
+            // 0.3.1 device-log fix: panel close / app switch / opening
+            // the log or settings must NOT swallow spoken text. The
+            // old code cleared the live partial here and then dropped
+            // the engine final (accepting=false), so text the user
+            // had just seen disappeared. Now the displayed text is
+            // committed exactly once right here; the engine is then
+            // cancelled so its late final cannot write twice. If
+            // nothing is displayed yet, keep accepting so the engine
+            // final (words not shown yet) still commits on arrival.
+            val displayed = delivery.displayedText
+            if (displayed.isNotEmpty() && !delivery.finalDelivered) {
+                val plan = delivery.planFinal(displayed)
+                val committed = plan != null && execute(ime, plan)
+                ErrLog.log(ime, "voice",
+                    "final-delivery reason=APP_SWITCH committed=$committed " +
+                    "chars=${displayed.length} source=panel-hide")
+                accepting = false
+                currentSessionId = 0L
+                runCatching { engine?.stopListening(DictationStopReason.CANCEL) }
+            } else if (listening) {
+                ErrLog.log(ime, "voice",
+                    "final-delivery reason=APP_SWITCH committed=pending " +
+                    "chars=0 source=panel-hide-await-final")
+                runCatching { engine?.stopListening(DictationStopReason.APP_SWITCH) }
+            }
+            listening = false
         }
         val p = panel ?: return
         (p.parent as? ViewGroup)?.removeView(p)
@@ -250,7 +276,13 @@ object SedaVoicePanel {
         waveView = null
         chipView = null
         listening = false
-        accepting = false
+        // accepting stays true only while an APP_SWITCH final with
+        // not-yet-displayed words is still in flight (see above).
+    }
+
+    private fun fieldKey(ime: LatinIME): String? {
+        val info = ime.currentInputEditorInfo ?: return null
+        return "${info.packageName}|${info.fieldId}|${info.inputType}"
     }
 
     private fun hasMicPermission(ime: LatinIME): Boolean =
@@ -289,12 +321,19 @@ object SedaVoicePanel {
             openSettings(ime)
             return
         }
+        if (accepting) {
+            // A final from the previous session is still in flight;
+            // starting now would reset delivery and lose it.
+            statusView?.text = "در حال پردازش نهایی…"
+            return
+        }
         val e = engine ?: DictationEngine(ime).also { engine = it }
         stopRequested = false
         accepting = true
         listening = true
         delivery.reset()
         currentSessionId = 0L
+        sessionFieldKey = fieldKey(ime)
         whisperView?.visibility = View.GONE
         waveView?.listening = true
         chipView?.text = "● در حال شنیدن — فقط فارسی"
@@ -319,11 +358,19 @@ object SedaVoicePanel {
                 is DictationEvent.Revised -> onLiveText(ime, event.text)
                 is DictationEvent.Committed -> Unit // display follows Partial/Revised
                 is DictationEvent.Final -> {
-                    if (!accepting) return@post
+                    if (!accepting) {
+                        ErrLog.log(ime, "voice",
+                            "final-delivery reason=${event.reason} committed=false " +
+                            "chars=${event.text.length} source=dropped-not-accepting")
+                        return@post
+                    }
                     accepting = false
                     listening = false
                     val plan = delivery.planFinal(event.text)
-                    val delivered = plan == null || execute(ime, plan)
+                    val delivered = plan != null && execute(ime, plan)
+                    ErrLog.log(ime, "voice",
+                        "final-delivery reason=${event.reason} committed=$delivered " +
+                        "chars=${event.text.length} source=engine-final")
                     resetMic()
                     statusView?.text = if (delivered) {
                         "متن وارد شد ✅"
@@ -335,10 +382,26 @@ object SedaVoicePanel {
                 is DictationEvent.Error -> {
                     accepting = false
                     listening = false
-                    delivery.planClear()?.let { execute(ime, it) }
+                    // Only an explicit cancel clears the live partial.
+                    // Any other close with displayed text commits it
+                    // once instead of swallowing what was spoken.
+                    val displayed = delivery.displayedText
+                    if (event.reason != DictationStopReason.CANCEL &&
+                        displayed.isNotEmpty() && !delivery.finalDelivered
+                    ) {
+                        val plan = delivery.planFinal(displayed)
+                        val committed = plan != null && execute(ime, plan)
+                        ErrLog.log(ime, "voice",
+                            "final-delivery reason=${event.reason} committed=$committed " +
+                            "chars=${displayed.length} source=error-close")
+                    } else {
+                        delivery.planClear()?.let { execute(ime, it) }
+                    }
                     resetMic()
-                    // App-switch cancel is silent; real errors speak.
-                    if (event.reason != DictationStopReason.APP_SWITCH) {
+                    // Empty app-switch close is silent; real errors speak.
+                    if (event.reason != DictationStopReason.APP_SWITCH &&
+                        event.reason != DictationStopReason.CANCEL
+                    ) {
                         statusView?.text = event.message
                     }
                     ErrLog.log(ime, "ime", "voice error reason=${event.reason}: ${event.message}")
@@ -350,8 +413,10 @@ object SedaVoicePanel {
             if (!accepting || !listening) return
             val plan = delivery.planPartial(text)
             if (plan != null && !execute(ime, plan)) {
-                statusView?.text = "متن در ویرایشگر تغییر کرد؛ برای جلوگیری از تکرار، دیکته متوقف شد"
-                accepting = false
+                statusView?.text = "متن در ویرایشگر تغییر کرد؛ متن گفته‌شده یک بار ثبت می‌شود"
+                // Keep accepting: the engine final still arrives and
+                // the guard fallback commits it once into the same
+                // field instead of losing it (0.3.0 log session 2).
                 listening = false
                 runCatching { engine?.stopListening(DictationStopReason.APP_SWITCH) }
                 return
@@ -375,40 +440,54 @@ object SedaVoicePanel {
         }
     }
 
-    private fun fold(s: String): String = buildString(s.length) {
-        for (ch in s) append(when (ch) {
-            '‌', ' ' -> ' '
-            'ي' -> 'ی'
-            'ك' -> 'ک'
-            'ة' -> 'ه'
-            'ؤ' -> 'و'
-            else -> ch
-        })
-    }
-
     /**
-     * Execute one exact-replacement plan. The previously displayed
-     * hypothesis must still be immediately before the cursor; otherwise
-     * nothing is written (never append cumulative text blindly).
+     * Execute one exact-replacement plan, with the 0.3.1 guard
+     * fallback for finals: when the app switch already finished/
+     * cleared the composing span (nothing before the cursor) but the
+     * target is still the session's own field, the final is
+     * append-committed exactly once instead of being skipped and
+     * lost. A different field, a sensitive field, or old text still
+     * sitting after the cursor drops the write with a clear log line.
+     * Partials never append blindly.
      */
     private fun execute(ime: LatinIME, plan: VoiceTextDelivery.Plan): Boolean {
-        val ic = ime.currentInputConnection ?: return false
-        if (plan.oldText.isNotEmpty()) {
-            val before = runCatching {
-                ic.getTextBeforeCursor(plan.oldText.length, 0)?.toString()
-            }.getOrNull()
-            if (before == null || before.length != plan.oldText.length ||
-                fold(before) != fold(plan.oldText)) {
-                ErrLog.log(ime, "voice",
-                    "delivery guard kind=${plan.kind} oldChars=${plan.oldText.length} " +
-                    "newChars=${plan.newText.length} beforeChars=${before?.length ?: -1} action=skip-append")
-                return false
-            }
+        val ic = ime.currentInputConnection ?: run {
+            ErrLog.log(ime, "voice",
+                "delivery guard kind=${plan.kind} oldChars=${plan.oldText.length} " +
+                "newChars=${plan.newText.length} action=drop-no-input-connection")
+            return false
+        }
+        val before = if (plan.oldText.isEmpty()) "" else runCatching {
+            ic.getTextBeforeCursor(plan.oldText.length, 0)?.toString()
+        }.getOrNull()
+        val after = runCatching {
+            ic.getTextAfterCursor(maxOf(plan.oldText.length, plan.newText.length), 0)?.toString()
+        }.getOrNull()
+        val sameField = sessionFieldKey == null || sessionFieldKey == fieldKey(ime)
+        val action = DeliveryGuard.decide(
+            kind = plan.kind,
+            oldText = plan.oldText,
+            newText = plan.newText,
+            before = before,
+            after = after,
+            sameField = sameField,
+            sensitive = isSensitiveField(ime),
+        )
+        if (action != DeliveryGuard.Action.EXACT_REPLACE &&
+            action != DeliveryGuard.Action.APPEND_FINAL
+        ) {
+            ErrLog.log(ime, "voice",
+                "delivery guard kind=${plan.kind} oldChars=${plan.oldText.length} " +
+                "newChars=${plan.newText.length} beforeChars=${before?.length ?: -1} " +
+                "sameField=$sameField action=${action.name.lowercase()}")
+            return false
         }
         val ok = runCatching {
             ic.beginBatchEdit()
             try {
-                if (plan.oldText.isNotEmpty()) {
+                if (action == DeliveryGuard.Action.EXACT_REPLACE &&
+                    plan.oldText.isNotEmpty()
+                ) {
                     ic.deleteSurroundingText(plan.oldText.length, 0)
                 }
                 when {
@@ -429,9 +508,12 @@ object SedaVoicePanel {
             delivery.confirm(plan)
             ErrLog.log(ime, "voice",
                 "delivery kind=${plan.kind} oldChars=${plan.oldText.length} " +
-                "newChars=${plan.newText.length} commit=${plan.commit}")
+                "newChars=${plan.newText.length} commit=${plan.commit} " +
+                "action=${action.name.lowercase()}")
         } else {
-            ErrLog.log(ime, "voice", "delivery failed kind=${plan.kind} newChars=${plan.newText.length}")
+            ErrLog.log(ime, "voice",
+                "delivery failed kind=${plan.kind} newChars=${plan.newText.length} " +
+                "action=${action.name.lowercase()}")
         }
         return ok
     }

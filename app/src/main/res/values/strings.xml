@@ -1337,4 +1337,19 @@ New dictionary:
     <string name="sedatype_cc_brand">Brand</string>
     <string name="sedatype_cc_brand_name">TipsTopNetwork</string>
     <string name="sedatype_cc_brand_desc">Based on HeliBoard (GPL-3.0), 100% FOSS keyboard based on AOSP</string>
+    <string name="sedatype_update_title">App update</string>
+    <string name="sedatype_update_current">Installed version %1$s</string>
+    <string name="sedatype_update_check">Check for updates</string>
+    <string name="sedatype_update_checking">Checking for updates…</string>
+    <string name="sedatype_update_available">Update available: version %1$s</string>
+    <string name="sedatype_update_up_to_date">You are on the latest version ✅</string>
+    <string name="sedatype_update_check_failed">Update check failed — check your connection and try again</string>
+    <string name="sedatype_update_download_install">Download and install version %1$s</string>
+    <string name="sedatype_update_downloading">Downloading update… %1$d%%</string>
+    <string name="sedatype_update_downloading_unknown">Downloading update…</string>
+    <string name="sedatype_update_verifying">Verifying downloaded file…</string>
+    <string name="sedatype_update_installer_opened">Installer opened — confirm the install there</string>
+    <string name="sedatype_update_need_permission">Allow installing apps from SedaType, then tap update again</string>
+    <string name="sedatype_update_download_failed">Update download failed — try again</string>
+    <string name="sedatype_update_desc">Checks the official SedaType release; install is confirmed in the system installer</string>
 </resources>

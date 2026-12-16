@@ -567,4 +567,19 @@
     <string name="prefs_enable_hardware_keyboard">پشتیبانی از صفحه‌کلید سخت‌افزاری</string>
     <string name="accent_shifted_icon">آیکن شیفت لهجه‌دار</string>
     <string name="gesture_data_single_instance_per_word">فقط یک مورد برای هر کلمه نشان بده</string>
+    <string name="sedatype_update_title">به‌روزرسانی برنامه</string>
+    <string name="sedatype_update_current">نسخه نصب‌شده %1$s</string>
+    <string name="sedatype_update_check">بررسی به‌روزرسانی</string>
+    <string name="sedatype_update_checking">در حال بررسی به‌روزرسانی…</string>
+    <string name="sedatype_update_available">نسخه تازه آماده است: %1$s</string>
+    <string name="sedatype_update_up_to_date">روی تازه‌ترین نسخه هستی ✅</string>
+    <string name="sedatype_update_check_failed">بررسی به‌روزرسانی نشد — اینترنت را چک کن و دوباره بزن</string>
+    <string name="sedatype_update_download_install">دانلود و نصب نسخه %1$s</string>
+    <string name="sedatype_update_downloading">در حال دانلود به‌روزرسانی… %1$d٪</string>
+    <string name="sedatype_update_downloading_unknown">در حال دانلود به‌روزرسانی…</string>
+    <string name="sedatype_update_verifying">در حال بررسی سلامت فایل دانلودشده…</string>
+    <string name="sedatype_update_installer_opened">نصب‌کننده باز شد — نصب را همان‌جا تأیید کن</string>
+    <string name="sedatype_update_need_permission">اجازه نصب برنامه از «صدای من» را بده و دوباره روی به‌روزرسانی بزن</string>
+    <string name="sedatype_update_download_failed">دانلود به‌روزرسانی ناموفق بود — دوباره بزن</string>
+    <string name="sedatype_update_desc">نسخه رسمی صدای من را بررسی می‌کند؛ نصب نهایی با تأیید خودت در نصب‌کننده سیستم است</string>
 </resources>
