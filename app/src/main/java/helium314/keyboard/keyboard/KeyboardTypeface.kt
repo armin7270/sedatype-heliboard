@@ -18,6 +18,8 @@ object KeyboardTypeface {
     private var customTypefaceLoaded = false
 
     private var cachedEmojiTypeface: Typeface? = null
+    private var cachedVazirmatn: Typeface? = null
+    @Volatile private var vazirmatnLoaded = false
     @Volatile
     private var emojiTypefaceLoaded = false
 
@@ -74,14 +76,45 @@ object KeyboardTypeface {
         val emojiTypeface = emojiTypeface()
         return if (emojiTypeface != null && text != null && isEmoji(text)) {
             emojiTypeface
+        } else if (text != null && text.any { it.code in 0x0600..0x06FF }) {
+            // SedaType brand: Vazirmatn for Persian key labels
+            vazirmatn() ?: customTypeface() ?: defaultTypeface
         } else {
             customTypeface() ?: defaultTypeface
+        }
+    }
+
+    private fun vazirmatn(): Typeface? {
+        if (vazirmatnLoaded) return cachedVazirmatn
+        val context = Settings.getCurrentContext() ?: return null
+        synchronized(lock) {
+            if (!vazirmatnLoaded) {
+                cachedVazirmatn = runCatching {
+                    Typeface.createFromAsset(context.assets, "vazirmatn_regular.ttf")
+                }.getOrNull()
+                vazirmatnLoaded = true
+            }
+            return cachedVazirmatn
         }
     }
 
     @JvmStatic
     fun applyToTextView(textView: TextView) {
         applyToTextView(textView, textView.text, Typeface.DEFAULT)
+    }
+
+    private fun vazirmatn(): Typeface? {
+        if (vazirmatnLoaded) return cachedVazirmatn
+        val context = Settings.getCurrentContext() ?: return null
+        synchronized(lock) {
+            if (!vazirmatnLoaded) {
+                cachedVazirmatn = runCatching {
+                    Typeface.createFromAsset(context.assets, "vazirmatn_regular.ttf")
+                }.getOrNull()
+                vazirmatnLoaded = true
+            }
+            return cachedVazirmatn
+        }
     }
 
     @JvmStatic

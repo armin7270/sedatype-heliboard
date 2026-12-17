@@ -163,27 +163,27 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     else getThemeColors(THEME_LIGHT, themeStyle, context, prefs, isNight)
                 }
                 THEME_LIGHT -> DefaultColors(
-                    themeStyle,
-                    hasBorders,
-                    ContextCompat.getColor(context, R.color.gesture_trail_color_lxx_light),
-                    ContextCompat.getColor(context, R.color.keyboard_background_lxx_light_border),
-                    ContextCompat.getColor(context, R.color.key_background_normal_lxx_light_border),
-                    ContextCompat.getColor(context, R.color.key_background_functional_lxx_light_border),
-                    ContextCompat.getColor(context, R.color.key_background_normal_lxx_light_border),
-                    ContextCompat.getColor(context, R.color.key_text_color_lxx_light),
-                    ContextCompat.getColor(context, R.color.key_hint_letter_color_lxx_light),
+                    STYLE_ROUNDED, // SedaType brand: Samsung-like rounded keys
+                    true,
+                    "#2196F3".toColorInt(), // accent
+                    "#F6F8FB".toColorInt(), // brand light bg
+                    "#FFFFFF".toColorInt(), // brand light surface (letter keys)
+                    "#E3EAF4".toColorInt(), // functional keys, muted-tinted
+                    "#FFFFFF".toColorInt(),
+                    "#0E1A2B".toColorInt(), // brand light text
+                    "#5B718C".toColorInt(), // brand light muted
                     keyboardBackground = backgroundImage
                 )
                 THEME_DARK -> DefaultColors(
-                    themeStyle,
-                    hasBorders,
-                    ContextCompat.getColor(context, R.color.gesture_trail_color_lxx_dark),
-                    "#0E1626".toColorInt(), // preview kb-bg dark
-                    "#1B2438".toColorInt(), // preview key dark
-                    "#131C2E".toColorInt(), // preview key-special dark
+                    STYLE_ROUNDED, // SedaType brand: Samsung-like rounded keys
+                    true,
+                    "#2196F3".toColorInt(), // accent
+                    "#0B1220".toColorInt(), // brand dark bg
+                    "#1B2438".toColorInt(), // letter keys (disc-core tone)
+                    "#131C2E".toColorInt(), // brand dark surface (functional)
                     "#1B2438".toColorInt(),
-                    ContextCompat.getColor(context, R.color.key_text_color_lxx_dark),
-                    ContextCompat.getColor(context, R.color.key_hint_letter_color_lxx_dark),
+                    "#E8EEF7".toColorInt(), // brand dark text
+                    "#8CA3BF".toColorInt(), // brand dark muted
                     keyboardBackground = backgroundImage
                 )
                 THEME_HOLO_WHITE -> DefaultColors(
