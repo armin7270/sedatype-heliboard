@@ -804,7 +804,7 @@ public final class InputLogic {
                     // fake delete keypress to remove the text
                     final Event backspaceEvent = Event.createSoftwareKeypressEvent(KeyCode.DELETE, 0,
                             event.getX(), event.getY(), event.isKeyRepeat());
-                    handleBackspaceEvent(backspaceEvent, inputTransaction, false); // todo: this is unlearning the word (we should reconsider this anyway)
+                    handleBackspaceEvent(backspaceEvent, inputTransaction, false, false); // todo: this is unlearning the word (we should reconsider this anyway)
                     inputTransaction.setDidAffectContents();
                 }
                 break;
