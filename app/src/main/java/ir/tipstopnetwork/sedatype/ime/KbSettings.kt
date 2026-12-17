@@ -88,7 +88,9 @@ object KbSettings {
         prefs(context).edit().putString(KEY_DIGITS, mode.id).apply()
     }
 
-    /** Gboard-style word deletion on backspace; default ON (Armin's order). */
+    /** Stepped backspace word stage (0.3.9, DeleteSteps): tap is
+     * always one grapheme; ON lets a long hold move from char
+     * steps to one word step per 280 ms. Default ON. */
     fun isWordDeleteEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_WORD_DELETE, true)
 

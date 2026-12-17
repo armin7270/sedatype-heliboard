@@ -294,9 +294,10 @@ object SedaVoicePanel {
             gravity = Gravity.CENTER
             setPadding(0, 18.dp(), 0, 0)
         }
-        // Word delete (Gboard-style, one word per tap, hold repeats)
+        // Stepped delete (0.3.9): tap = one grapheme, hold = char
+        // steps then one word step per 280 ms (DeleteSteps).
         val deleteBtn = TextView(ctx).apply {
-            this.text = "⌫ پاک‌کردن کلمه"
+            this.text = "⌫ پاک‌کردن"
             textSize = 15f
             setTextColor(text)
             gravity = Gravity.CENTER
@@ -307,7 +308,8 @@ object SedaVoicePanel {
                 setStroke(1, if (dark) 0x1AFFFFFF else 0x140E1A2B)
             }
         }
-        BackspaceRepeater(mainHandler, { deleteOneWord(ime) }).attachTo(deleteBtn)
+        BackspaceRepeater(mainHandler, { word -> deleteOneStep(ime, word) },
+            log = { ErrLog.log(ime, "delete", it) }).attachTo(deleteBtn)
         row.addView(deleteBtn)
 
         val mic = TextView(ctx).apply {
@@ -744,24 +746,43 @@ object SedaVoicePanel {
     }
 
     /** One whole word per tap (ZWNJ word = one unit, attached punctuation goes too). */
-    fun deleteOneWord(ime: LatinIME) {
+    /**
+     * One stepped delete (0.3.9): [word]=false deletes exactly one
+     * grapheme, [word]=true exactly one word step (word OR space
+     * run OR punctuation run — DeleteSteps.wordStepLength, ZWNJ
+     * inside «نمی‌کنم» keeps it one unit).
+     */
+    fun deleteOneStep(ime: LatinIME, word: Boolean) {
         val ic = ime.currentInputConnection ?: return
-        // Live partial first: remove exactly one word from it via the
-        // same exact-replacement delivery (never blind append/delete).
+        fun stepLength(text: String): Int = if (word) {
+            DeleteSteps.wordStepLength(text)
+        } else {
+            // One grapheme: surrogate pair and combining marks
+            // stay with their base char.
+            var len = 1
+            if (text.length >= 2 && text[text.length - 1].isLowSurrogate() &&
+                text[text.length - 2].isHighSurrogate()
+            ) len = 2
+            while (text.length > len) {
+                val type = Character.getType(text[text.length - len])
+                if (type == Character.NON_SPACING_MARK.toInt() ||
+                    type == Character.ENCLOSING_MARK.toInt()
+                ) len++ else break
+            }
+            len
+        }
+        // Live partial first: shrink it via the same
+        // exact-replacement delivery (never blind append/delete).
         if (!delivery.finalDelivered && delivery.displayedText.isNotEmpty()) {
             val cur = delivery.displayedText
-            var i = cur.length
-            while (i > 0 && cur[i - 1] == ' ') i--
-            while (i > 0 && cur[i - 1] in ".,!?؟،؛:…»\"')") i--
-            while (i > 0 && cur[i - 1] != ' ' && cur[i - 1] != '\n') i--
-            val trimmed = cur.substring(0, i).trimEnd()
+            val trimmed = cur.dropLast(stepLength(cur))
             // User's own edit: may shrink to "" and moves the
-            // snapshot, so the deleted word cannot come back.
+            // snapshot, so the deleted text cannot come back.
             val plan = delivery.planUserEdit(trimmed)
             if (plan == null || execute(ime, plan)) {
                 // Recycle the engine segment keeping the trimmed text
                 // as frozen prefix, or the next cumulative partial
-                // would resurrect the deleted word.
+                // would resurrect the deleted text.
                 if (listening) engine?.restartSegmentKeeping(trimmed)
             }
             return
@@ -769,14 +790,7 @@ object SedaVoicePanel {
         val before = runCatching { ic.getTextBeforeCursor(200, 0)?.toString() }
             .getOrNull() ?: return
         if (before.isEmpty()) return
-        var i = before.length
-        // trailing spaces belong to the previous word
-        while (i > 0 && before[i - 1] == ' ') i--
-        // attached punctuation goes with the word
-        while (i > 0 && before[i - 1] in ".,!?؟،؛:…»\"')") i--
-        // the word itself (ZWNJ inside keeps it one unit; ZWNJ at cursor is a boundary)
-        while (i > 0 && before[i - 1] != ' ' && before[i - 1] != '\n') i--
-        val count = before.length - i
+        val count = stepLength(before)
         if (count > 0) runCatching { ic.deleteSurroundingText(count, 0) }
     }
 }

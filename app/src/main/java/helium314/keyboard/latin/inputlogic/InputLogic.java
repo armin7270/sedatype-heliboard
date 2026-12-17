@@ -116,6 +116,13 @@ public final class InputLogic {
     private final RecapitalizeStatus mRecapitalizeStatus = new RecapitalizeStatus();
 
     private int mDeleteCount;
+    // SedaType 0.3.9 stepped backspace state (see DeleteSteps):
+    // repeat ticks of the current press, last word-step time and
+    // last step time for the diagnostic log. Reset on every fresh
+    // (non-repeat) delete press, so a tap is always one grapheme.
+    private int mDeleteRepeatIndex;
+    private long mDeleteLastWordStepAtMs;
+    private long mDeleteLastStepAtMs;
     private long mLastKeyTime;
     // todo: this is not used, so either remove it or do something with it
     public final TreeSet<Long> mCurrentlyPressedHardwareKeys = new TreeSet<>();
@@ -702,16 +709,18 @@ public final class InputLogic {
         }
         switch (keyCode) {
             case KeyCode.DELETE:
-                // SedaType: tap = one whole word, hold = word-by-word (Gboard-style)
+                // SedaType 0.3.9 stepped delete (Gboard/Samsung-style):
+                // tap = one grapheme, hold = char-by-char, then one
+                // word step per 280 ms. See DeleteSteps.
                 handleBackspaceEvent(event, inputTransaction,
                         ir.tipstopnetwork.sedatype.ime.KbSettings.INSTANCE
-                                .isWordDeleteEnabled(mLatinIME));
+                                .isWordDeleteEnabled(mLatinIME), false);
 
                 // Backspace is a functional key, but it affects the contents of the editor.
                 inputTransaction.setDidAffectContents();
                 break;
             case KeyCode.DELETE_WORD:
-                handleBackspaceEvent(event, inputTransaction, true);
+                handleBackspaceEvent(event, inputTransaction, true, true);
                 inputTransaction.setDidAffectContents();
                 break;
             case KeyCode.SHIFT: {
@@ -1251,9 +1260,45 @@ public final class InputLogic {
      * @param event The event to handle.
      * @param inputTransaction The transaction in progress.
      */
-    private void handleBackspaceEvent(Event event, InputTransaction inputTransaction, boolean deleteWord) {
+    private void handleBackspaceEvent(Event event, InputTransaction inputTransaction,
+            boolean wordDeleteEnabled, boolean forceWordStep) {
         mSpaceState = SpaceState.NONE;
         mDeleteCount++;
+        // SedaType 0.3.9: decide this tick's step before touching
+        // text. SKIP ticks (word stage, <280 ms since last word
+        // step) delete nothing — that is what stops a hold from
+        // swallowing several words at once. Releasing the key
+        // stops the repeat timer, so deletion stops immediately.
+        final long nowMs = SystemClock.uptimeMillis();
+        if (!event.isKeyRepeat()) {
+            mDeleteRepeatIndex = 0;
+            mDeleteLastWordStepAtMs = 0;
+        } else {
+            mDeleteRepeatIndex++;
+        }
+        final ir.tipstopnetwork.sedatype.ime.DeleteSteps.Stage deleteStage = forceWordStep
+                ? (event.isKeyRepeat() && mDeleteLastWordStepAtMs > 0
+                        && nowMs - mDeleteLastWordStepAtMs
+                                < ir.tipstopnetwork.sedatype.ime.DeleteSteps.WORD_INTERVAL_MS
+                        ? ir.tipstopnetwork.sedatype.ime.DeleteSteps.Stage.SKIP
+                        : ir.tipstopnetwork.sedatype.ime.DeleteSteps.Stage.WORD)
+                : ir.tipstopnetwork.sedatype.ime.DeleteSteps.INSTANCE.decide(
+                        event.isKeyRepeat(), mDeleteRepeatIndex, wordDeleteEnabled,
+                        nowMs, mDeleteLastWordStepAtMs);
+        final boolean deleteWord =
+                deleteStage == ir.tipstopnetwork.sedatype.ime.DeleteSteps.Stage.WORD;
+        if (deleteStage == ir.tipstopnetwork.sedatype.ime.DeleteSteps.Stage.SKIP) {
+            return;
+        }
+        if (deleteWord) {
+            mDeleteLastWordStepAtMs = nowMs;
+        }
+        final long deleteDtMs = mDeleteLastStepAtMs == 0 ? -1 : nowMs - mDeleteLastStepAtMs;
+        mDeleteLastStepAtMs = nowMs;
+        // Diagnostic only (stage/step/timing, never user text).
+        ir.tipstopnetwork.sedatype.speech.ErrLog.INSTANCE.log(mLatinIME, "delete",
+                "delete-step stage=" + (deleteWord ? "word" : "char")
+                        + " step=" + mDeleteRepeatIndex + " dtMs=" + deleteDtMs);
         SettingsValues sv = inputTransaction.getSettingsValues();
 
         // In many cases after backspace, we need to update the shift state. Normally we need
@@ -1368,17 +1413,13 @@ public final class InputLogic {
             // As for the case where we don't know the cursor position, it can happen
             // because of bugs in the framework. But the framework should know, so the next
             // best thing is to leave it to whatever it thinks is best.
+            // SedaType 0.3.9: exactly one DEL per step, never an
+            // accelerated double-send in the same tick.
             sendDownUpKeyEvent(KeyEvent.KEYCODE_DEL);
-            int totalDeletedLength = 1;
             if (mDeleteCount > Constants.DELETE_ACCELERATE_AT) {
-                // If this is an accelerated (i.e., double) deletion, then we need to
-                // consider unlearning here because we may have already reached
-                // the previous word, and will lose it after next deletion.
                 hasUnlearnedWordBeingDeleted |= unlearnWordBeingDeleted(sv);
-                sendDownUpKeyEvent(KeyEvent.KEYCODE_DEL);
-                totalDeletedLength++;
             }
-            StatsUtils.onBackspacePressed(totalDeletedLength);
+            StatsUtils.onBackspacePressed(1);
         } else {
             int codePointBeforeCursor = mConnection.getCodePointBeforeCursor();
             if (codePointBeforeCursor == Constants.NOT_A_CODE) {
@@ -1397,9 +1438,17 @@ public final class InputLogic {
                 else mConnection.deleteTextBeforeCursor(1);
                 return;
             }
-            int lengthToDelete = deleteWord
-                ? mConnection.getWordLengthBeforeCursor(sv.mSpacingAndPunctuations)
-                : mConnection.getGraphemeLengthBeforeCursor();
+            int lengthToDelete;
+            if (deleteWord) {
+                // Exactly one word step: word OR space run OR
+                // punctuation run (ZWNJ inside a word joins it).
+                CharSequence before = mConnection.getTextBeforeCursor(200, 0);
+                lengthToDelete = before == null ? 1
+                        : Math.max(1, ir.tipstopnetwork.sedatype.ime.DeleteSteps.INSTANCE
+                                .wordStepLength(before));
+            } else {
+                lengthToDelete = mConnection.getGraphemeLengthBeforeCursor();
+            }
             mConnection.deleteTextBeforeCursor(lengthToDelete);
             int totalDeletedLength = lengthToDelete;
             if (mDeleteCount > Constants.DELETE_ACCELERATE_AT) {

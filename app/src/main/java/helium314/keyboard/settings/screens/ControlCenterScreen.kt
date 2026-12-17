@@ -470,7 +470,7 @@ fun ControlCenterScreen(
                     name = "حذف کلمه‌ای با ⌫",
                     key = "sedatype_word_delete_ui",
                     default = wordDelete,
-                    description = "ضربه = یک کلمه کامل؛ نگه‌داشتن = کلمه‌به‌کلمه شتاب‌گیرنده",
+                    description = "ضربه = یک حرف؛ نگه‌داشتن = حرف‌به‌حرف، بعد کلمه‌به‌کلمه قدم‌به‌قدم",
                     onCheckedChange = { on ->
                         wordDelete = on
                         KbSettings.setWordDeleteEnabled(ctx, on)

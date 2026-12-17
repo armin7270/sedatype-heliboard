@@ -80,15 +80,16 @@ object WordDeletion {
 }
 
 /**
- * Gboard-style ⌫ controller (v0.9.32, Armin's explicit order:
- * «کلمه کلمه پاک کنه وقتی می‌زنم روش، وقتی نگه می‌دارم تندتر
- * بشه، مثل جی‌بورد»).
+ * Stepped ⌫ controller for the voice-panel delete button
+ * (0.3.9 — same contract as the main keyboard, see DeleteSteps):
  *
- *  - Tap: exactly ONE word ([onDeleteWord] with first=true).
- *  - Hold: word-by-word repeats whose interval shrinks step by
- *    step (280 → 65 ms) for as long as the key is held. Every
- *    tick deletes exactly one word — there is NO char stage and
- *    NO delete-all stage, ever.
+ *  - Tap: exactly ONE grapheme ([onDeleteStep] word=false).
+ *  - Hold: [INITIAL_DELAY_MS] pause, then char-by-char every
+ *    [CHAR_INTERVAL_MS] for [DeleteSteps.CHAR_REPEAT_STEPS] steps,
+ *    then word-by-word every [DeleteSteps.WORD_INTERVAL_MS] —
+ *    exactly one word per step, never accelerating, so the user
+ *    always has time to release. (The old ramp deleted a word
+ *    every 65 ms at full speed: several words vanished at once.)
  *  - Release, cancel, sliding off the key, or detach stops
  *    everything immediately; a generation guard makes a stale
  *    tick from a previous press a no-op.
@@ -99,13 +100,13 @@ object WordDeletion {
  */
 class BackspaceRepeater(
     private val handler: Handler,
-    private val onDeleteWord: (first: Boolean) -> Unit,
+    private val onDeleteStep: (word: Boolean) -> Unit,
     private val initialDelayMs: Long = INITIAL_DELAY_MS,
     private val log: ((String) -> Unit)? = null
 ) {
     @Volatile private var active = false
     private var generation = 0
-    private var tickIndex = 0
+    private var repeatIndex = 0
     private var pending: Runnable? = null
 
     private fun schedule(gen: Int, delayMs: Long) {
@@ -117,11 +118,14 @@ class BackspaceRepeater(
     private inner class Tick(private val gen: Int) : Runnable {
         override fun run() {
             if (!active || gen != generation) return
-            onDeleteWord(false)
+            repeatIndex++
+            val word = repeatIndex > DeleteSteps.CHAR_REPEAT_STEPS
+            onDeleteStep(word)
             if (!active || gen != generation) return
-            val delay = INTERVALS_MS[tickIndex.coerceAtMost(INTERVALS_MS.lastIndex)]
-            tickIndex++
-            schedule(gen, delay)
+            log?.invoke(
+                "delete-step stage=${if (word) "word" else "char"} step=$repeatIndex"
+            )
+            schedule(gen, if (word) DeleteSteps.WORD_INTERVAL_MS else CHAR_INTERVAL_MS)
         }
     }
 
@@ -165,10 +169,10 @@ class BackspaceRepeater(
     private fun start() {
         stop()
         active = true
-        tickIndex = 0
+        repeatIndex = 0
         val gen = generation
-        log?.invoke("down wordTap=1")
-        onDeleteWord(true)
+        log?.invoke("delete-step stage=char step=0")
+        onDeleteStep(false)
         if (active && gen == generation) {
             schedule(gen, initialDelayMs)
         }
@@ -182,10 +186,10 @@ class BackspaceRepeater(
     }
 
     companion object {
-        /** Hold this long before word repeats begin. */
+        /** Hold this long before char repeats begin. */
         const val INITIAL_DELAY_MS = 400L
 
-        /** Accelerating word-repeat intervals (Gboard-like ramp). */
-        val INTERVALS_MS = longArrayOf(280, 240, 200, 170, 140, 115, 95, 80, 65)
+        /** Char-by-char repeat spacing while held. */
+        const val CHAR_INTERVAL_MS = 90L
     }
 }
