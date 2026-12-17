@@ -1257,6 +1257,12 @@ public class LatinIME extends InputMethodService implements
     // finish any composing span so manual typing starts clean and
     // calm, fully separate from the voice path.
     public void sedaVoiceSessionEnded() {
+        // 0.3.6: finishInput() only finishes the composing span
+        // when WordComposer thinks it is composing — voice writes
+        // bypass it, so finish unconditionally here.
+        if (getCurrentInputConnection() != null) {
+            getCurrentInputConnection().finishComposingText();
+        }
         mInputLogic.finishInput();
     }
 
@@ -1274,7 +1280,7 @@ public class LatinIME extends InputMethodService implements
             ir.tipstopnetwork.sedatype.ime.SedaVoicePanel.INSTANCE.show(this);
             return;
         }
-        ir.tipstopnetwork.sedatype.ime.SedaVoicePanel.INSTANCE.onManualKey(this);
+        ir.tipstopnetwork.sedatype.ime.SedaVoicePanel.INSTANCE.onManualKey(this, event.getCodePoint(), event.getKeyCode());
         InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);

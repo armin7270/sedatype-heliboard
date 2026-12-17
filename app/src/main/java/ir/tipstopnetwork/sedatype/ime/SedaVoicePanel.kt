@@ -61,15 +61,42 @@ object SedaVoicePanel {
     // Armed when a voice session ends; the first manual key after
     // it is logged once (positions/state only, never text) so the
     // device log shows manual typing resuming on a clean field.
-    private var manualKeyLogArmed = false
+    private var manualKeysToLog = 0
 
-    fun onManualKey(ime: LatinIME) {
-        if (!manualKeyLogArmed) return
-        manualKeyLogArmed = false
-        ErrLog.log(ime, "voice",
-            "manual-key-after-voice dictating=${isDictating()} " +
-            "finalDelivered=${delivery.finalDelivered} " +
-            "closedAfterSend=${delivery.closedAfterSend}")
+    /**
+     * 0.3.6: called from LatinIME.onEvent BEFORE InputLogic sees
+     * the key. The panel is a bottom overlay covering the space
+     * row; if it is still open while idle, close it first so the
+     * space/language/delete keys are reachable again. Diagnostic:
+     * kind of the first manual keys after a session (space/zwnj/
+     * delete/char/cursor — never text) plus panel state.
+     */
+    fun onManualKey(ime: LatinIME, codePoint: Int = 0, keyCode: Int = 0) {
+        val wasOpen = panel != null
+        if (ManualTypingGuard.closePanelOnManualKey(wasOpen, isDictating())) {
+            closePanelOverlay(ime, "manual-key")
+        }
+        if (manualKeysToLog > 0) {
+            manualKeysToLog--
+            ErrLog.log(ime, "voice",
+                "manual-key kind=${ManualTypingGuard.keyKind(codePoint, keyCode)} " +
+                "panelOpen=$wasOpen dictating=${isDictating()} " +
+                "finalDelivered=${delivery.finalDelivered} " +
+                "closedAfterSend=${delivery.closedAfterSend}")
+        }
+    }
+
+    /** Remove the bottom overlay so the full keyboard is exposed. */
+    private fun closePanelOverlay(ime: LatinIME, reason: String) {
+        val p = panel ?: return
+        (p.parent as? ViewGroup)?.removeView(p)
+        panel = null
+        statusView = null
+        micView = null
+        whisperView = null
+        waveView = null
+        chipView = null
+        ErrLog.log(ime, "voice", "panel-closed reason=$reason")
     }
 
     /**
@@ -81,9 +108,16 @@ object SedaVoicePanel {
     private fun cleanComposingForManualTyping(ime: LatinIME, reason: String) {
         runCatching { ime.currentInputConnection?.finishComposingText() }
         runCatching { ime.sedaVoiceSessionEnded() }
-        manualKeyLogArmed = true
+        manualKeysToLog = 60
         ErrLog.log(ime, "voice",
             "manual-typing-reset reason=$reason composing=clean")
+        // 0.3.6 root fix: the overlay covered the space row after
+        // the session ended and manual spaces were lost (17 Dec
+        // log + «قاطیدمیکنه احساسذمیکنم»). Session end closes it;
+        // the mic key reopens it for the next dictation.
+        if (ManualTypingGuard.closePanelOnSessionEnd()) {
+            closePanelOverlay(ime, reason)
+        }
     }
 
     fun isShowing(): Boolean = panel != null

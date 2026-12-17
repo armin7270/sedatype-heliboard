@@ -92,8 +92,16 @@ class VoiceTextDelivery {
     fun planPartial(text: String): Plan? {
         if (finalDelivered || closedAfterSend) return null
         if (text.isEmpty() && displayedText.isNotEmpty()) return null
-        if (text == displayedText) return null
-        return Plan(displayedText, text, commit = false, kind = Kind.PARTIAL)
+        // 0.3.6 branch-3 device fix: the live partial IS what gets
+        // sent when the user sends mid-dictation (17 Dec: «نمی‌روم
+        // خانه‌ها نقطه.» / «حالت چطوره علامت سوال.» arrived raw
+        // because cleanup ran only on the final, which the send
+        // then dropped). Clean the displayed hypothesis too —
+        // deterministic and idempotent, so final == displayed.
+        val effective = if (text.isEmpty()) text
+            else PersianTextCleaner.clean(text)
+        if (effective == displayedText) return null
+        return Plan(displayedText, effective, commit = false, kind = Kind.PARTIAL)
     }
 
     /**
@@ -305,4 +313,40 @@ object SendClose {
             // and the strict (-1,-1) check missed the real send on
             // device (0.3.4 log 20:35, no send-close line).
             (composingSpanStart < 0 || composingSpanStart == composingSpanEnd)
+}
+
+/**
+ * Pure manual-typing separation rules (0.3.6).
+ *
+ * Device evidence 17 Dec: after an APP_SWITCH error the reset was
+ * logged (manual-typing-reset composing=clean, manual-key-after-voice)
+ * yet manual typing still lost spaces («قاطیدمیکنه احساسذمیکنم»).
+ * Root cause in code: the voice panel is an overlay added to the
+ * decor view at Gravity.BOTTOM, MATCH_PARENT wide — it covers the
+ * keyboard's bottom row (space / language / period / action) — and
+ * it stayed open after final/error, so space taps hit the panel or
+ * the letter row above it (د/ذ) instead of the space bar. The panel
+ * must close when a session ends, and any manual key while it is
+ * idle-open must close it before the key is processed.
+ */
+object ManualTypingGuard {
+
+    /** Close the overlay when a dictation session ends. */
+    fun closePanelOnSessionEnd(): Boolean = true
+
+    /** A manual key while the panel is idle-open closes it first. */
+    fun closePanelOnManualKey(panelOpen: Boolean, dictating: Boolean): Boolean =
+        panelOpen && !dictating
+
+    /** Diagnostic kind only — never the user's text. */
+    fun keyKind(codePoint: Int, keyCode: Int): String = when {
+        codePoint == ' '.code -> "space"
+        codePoint == 0x200C -> "zwnj"
+        codePoint == '\n'.code -> "enter"
+        keyCode == -7 -> "delete"
+        keyCode == -8 -> "delete-word"
+        keyCode in -28..-21 -> "cursor"
+        codePoint > 0 -> "char"
+        else -> "function"
+    }
 }

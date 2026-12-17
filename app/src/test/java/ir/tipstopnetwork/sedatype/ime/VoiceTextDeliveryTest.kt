@@ -423,4 +423,37 @@ class VoiceTextDeliveryTest {
             )
         )
     }
+
+    @Test
+    fun livePartialIsCleanedSoMidDictationSendIsClean() {
+        // 0.3.6 device evidence: sent mid-dictation, raw partial
+        // arrived as «نمی‌روم خانه‌ها نقطه.» — cleanup must already
+        // be in the displayed text.
+        val d = VoiceTextDelivery()
+        val e = HostileEditor()
+        deliver(d, e, d.planPartial("نمی روم خانه ها نقطه"))
+        assertEquals("نمی‌روم خانه‌ها.", e.text)
+        deliver(d, e, d.planFinal("نمی روم خانه ها نقطه"))
+        assertEquals("نمی‌روم خانه‌ها.", e.text)
+    }
+
+    @Test
+    fun livePartialSpokenQuestionMarkIsCleaned() {
+        val d = VoiceTextDelivery()
+        val e = HostileEditor()
+        deliver(d, e, d.planPartial("حالت چطوره علامت سوال"))
+        assertEquals("حالت چطوره؟", e.text)
+    }
+
+    @Test
+    fun manualTypingGuardClosesIdlePanelOnly() {
+        assertEquals(true, ManualTypingGuard.closePanelOnSessionEnd())
+        assertEquals(true, ManualTypingGuard.closePanelOnManualKey(true, false))
+        assertEquals(false, ManualTypingGuard.closePanelOnManualKey(true, true))
+        assertEquals(false, ManualTypingGuard.closePanelOnManualKey(false, false))
+        assertEquals("space", ManualTypingGuard.keyKind(' '.code, 0))
+        assertEquals("zwnj", ManualTypingGuard.keyKind(0x200C, 0))
+        assertEquals("delete", ManualTypingGuard.keyKind(0, -7))
+        assertEquals("char", ManualTypingGuard.keyKind('د'.code, 0))
+    }
 }
