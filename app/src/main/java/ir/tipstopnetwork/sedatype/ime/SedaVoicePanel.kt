@@ -62,6 +62,8 @@ object SedaVoicePanel {
     // it is logged once (positions/state only, never text) so the
     // device log shows manual typing resuming on a clean field.
     private var manualKeysToLog = 0
+    private var lastManualKeyAtMs = 0L
+    private var deleteStreak = 0
 
     /**
      * 0.3.6: called from LatinIME.onEvent BEFORE InputLogic sees
@@ -76,10 +78,18 @@ object SedaVoicePanel {
         if (ManualTypingGuard.closePanelOnManualKey(wasOpen, isDictating())) {
             closePanelOverlay(ime, "manual-key")
         }
+        // 0.3.7 diagnostic (kinds/timing only, never text): dt between
+        // keys and delete streaks show repeat-delete / long-press /
+        // accidental-swipe patterns the 0.3.6 log could not explain.
+        val kind = ManualTypingGuard.keyKind(codePoint, keyCode)
+        val now = System.currentTimeMillis()
+        val dtMs = if (lastManualKeyAtMs == 0L) -1 else now - lastManualKeyAtMs
+        lastManualKeyAtMs = now
+        deleteStreak = if (kind == "delete" || kind == "delete-word") deleteStreak + 1 else 0
         if (manualKeysToLog > 0) {
             manualKeysToLog--
             ErrLog.log(ime, "voice",
-                "manual-key kind=${ManualTypingGuard.keyKind(codePoint, keyCode)} " +
+                "manual-key kind=$kind dtMs=$dtMs deleteStreak=$deleteStreak " +
                 "panelOpen=$wasOpen dictating=${isDictating()} " +
                 "finalDelivered=${delivery.finalDelivered} " +
                 "closedAfterSend=${delivery.closedAfterSend}")
@@ -108,7 +118,7 @@ object SedaVoicePanel {
     private fun cleanComposingForManualTyping(ime: LatinIME, reason: String) {
         runCatching { ime.currentInputConnection?.finishComposingText() }
         runCatching { ime.sedaVoiceSessionEnded() }
-        manualKeysToLog = 60
+        manualKeysToLog = 120
         ErrLog.log(ime, "voice",
             "manual-typing-reset reason=$reason composing=clean")
         // 0.3.6 root fix: the overlay covered the space row after
