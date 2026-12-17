@@ -103,20 +103,6 @@ object KeyboardTypeface {
         applyToTextView(textView, textView.text, Typeface.DEFAULT)
     }
 
-    private fun vazirmatn(): Typeface? {
-        if (vazirmatnLoaded) return cachedVazirmatn
-        val context = Settings.getCurrentContext() ?: return null
-        synchronized(lock) {
-            if (!vazirmatnLoaded) {
-                cachedVazirmatn = runCatching {
-                    Typeface.createFromAsset(context.assets, "vazirmatn_regular.ttf")
-                }.getOrNull()
-                vazirmatnLoaded = true
-            }
-            return cachedVazirmatn
-        }
-    }
-
     @JvmStatic
     fun applyToTextView(textView: TextView, text: CharSequence?, defaultTypeface: Typeface) {
         textView.typeface = resolve(text, defaultTypeface = defaultTypeface)

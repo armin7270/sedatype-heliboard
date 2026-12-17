@@ -97,7 +97,8 @@ fun LiveLogScreen(onClickBack: () -> Unit) {
             append("clipboard=${KbSettings.isClipboardHistoryEnabled(ctx)}\n")
             append("autocorrect=removed ")
             append("suggestions=removed ")
-            append("manualCalm=glide-off,space-swipe-off,delete-swipe-off,no-number-row,longpress400 ")\n            append("doubleSpacePeriod=${prefs.getBoolean(Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD, Defaults.PREF_KEY_USE_DOUBLE_SPACE_PERIOD)}\n")
+            append("manualCalm=glide-off,space-swipe-off,delete-swipe-off,no-number-row,longpress400 ")
+            append("doubleSpacePeriod=${prefs.getBoolean(Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD, Defaults.PREF_KEY_USE_DOUBLE_SPACE_PERIOD)}\n")
             append("micPermission=$mic ")
             append("tinyasrReady=${ModelStore.isDownloaded(ctx)}\n")
         }
