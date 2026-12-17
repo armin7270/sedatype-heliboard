@@ -243,6 +243,11 @@ object DeliveryGuard {
         if (sensitive && kind != VoiceTextDelivery.Kind.CLEAR) {
             return Action.DROP_SENSITIVE
         }
+        // 0.3.8 audit: a field change mid-dictation must never
+        // receive the text, even before the first partial.
+        if (!sameField && kind != VoiceTextDelivery.Kind.CLEAR) {
+            return Action.DROP_FIELD_CHANGED
+        }
         if (oldText.isEmpty()) return Action.EXACT_REPLACE
         if (before != null && before.length == oldText.length &&
             fold(before) == fold(oldText)

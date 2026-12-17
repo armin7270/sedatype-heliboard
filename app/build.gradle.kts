@@ -13,8 +13,8 @@ android {
         applicationId = "ir.tipstopnetwork.sedatype.heli"
         minSdk = 21
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.3.7"
+        versionCode = 14
+        versionName = "0.3.8"
         ndk {
             abiFilters.clear()
             // SedaType 0.2.3 lightening: arm64 only (Armin's pissarro);
@@ -55,6 +55,8 @@ android {
             isJniDebuggable = false
         }
         debug {
+            // 0.3.8 audit: shipped APK must not be debuggable (log privacy).
+            isDebuggable = false
             // "normal" debug has minify for smaller APK to fit the GitHub 25 MB limit when zipped
             // and for better performance in case users want to install a debug APK
             isMinifyEnabled = true

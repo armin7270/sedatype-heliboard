@@ -1407,14 +1407,9 @@ public final class InputLogic {
                 // consider unlearning here because we may have already reached
                 // the previous word, and will lose it after next deletion.
                 hasUnlearnedWordBeingDeleted |= unlearnWordBeingDeleted(sv);
-                int codePointBeforeCursorToDeleteAgain = mConnection.getCodePointBeforeCursor();
-                if (codePointBeforeCursorToDeleteAgain != Constants.NOT_A_CODE) {
-                    int lengthToDeleteAgain = deleteWord
-                        ? mConnection.getWordLengthBeforeCursor(sv.mSpacingAndPunctuations)
-                        : mConnection.getGraphemeLengthBeforeCursor();
-                    mConnection.deleteTextBeforeCursor(lengthToDeleteAgain);
-                    totalDeletedLength += lengthToDeleteAgain;
-                }
+                // SedaType 0.3.8 audit: exactly one deletion per
+                // repeat tick — held delete must not swallow two
+                // words at a time after ~2 s.
             }
             StatsUtils.onBackspacePressed(totalDeletedLength);
         }

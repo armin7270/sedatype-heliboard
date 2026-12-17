@@ -133,6 +133,41 @@ class PersianTextCleanerTest {
     }
 
     @Test
+    fun branch3Device037MidSentenceResidueAndRepetition() {
+        // 0.3.7 device dictation exactly as it arrived.
+        assertEquals(
+            "خب، الآن دارم با کیبورد جدید صحبت می${zwnj}کنم. چه خبر؟ چیکار می${zwnj}کنی؟",
+            PersianTextCleaner.clean(
+                "خب، الآن دارم با کیبورد جدید صحبت می‌کنم. نقطه چه خبر؟ چیکار می‌کنی؟ علامت سوال سوال"))
+        // Bare command mid-sentence, new sentence follows.
+        assertEquals("تمام شد. چه خبر",
+            PersianTextCleaner.clean("تمام شد نقطه چه خبر"))
+        assertEquals("سلام، خداحافظ",
+            PersianTextCleaner.clean("سلام ویرگول خداحافظ"))
+        assertEquals("حالت چطوره؟ چه خبر",
+            PersianTextCleaner.clean("حالت چطوره علامت سوال چه خبر"))
+        // Repetitions collapse, with and without the mark present.
+        assertEquals("حالت چطوره؟",
+            PersianTextCleaner.clean("حالت چطوره؟ سوال سوال"))
+        assertEquals("حالت چطوره؟",
+            PersianTextCleaner.clean("حالت چطوره علامت سوال سوال"))
+        assertEquals("تمام شد.",
+            PersianTextCleaner.clean("تمام شد نقطه نقطه"))
+        // Earlier question must not flip a later statement's end.
+        assertEquals("چرا رفتی؟ تمام شد.",
+            PersianTextCleaner.clean("چرا رفتی؟ تمام شد."))
+        // Negatives: ordinary words stay.
+        assertEquals("یه سوال دارم",
+            PersianTextCleaner.clean("یه سوال دارم"))
+        assertEquals("این نقطه ضعف منه",
+            PersianTextCleaner.clean("این نقطه ضعف منه"))
+        assertEquals("از نقطه نظر من درسته",
+            PersianTextCleaner.clean("از نقطه نظر من درسته"))
+        assertEquals("تمام شد. نقطه ضعف من اینه",
+            PersianTextCleaner.clean("تمام شد. نقطه ضعف من اینه"))
+    }
+
+    @Test
     fun branch3CleanerIsIdempotent() {
         // Engine final is cleaned in DictationEngine and again in
         // planFinal (all commit paths) — second pass must be a no-op.
@@ -140,6 +175,8 @@ class PersianTextCleanerTest {
             "نمیرم خانه‌ها نقطه", "حالت چطوره؟ سوال",
             "نمی روم خانه ها", "تمام شد نقطه", "ساعت 5 و 30 دقیقه",
             "این نقطه شروع کار بود", "یه سوال دارم",
+            "خب، الآن دارم با کیبورد جدید صحبت می‌کنم. نقطه چه خبر؟ چیکار می‌کنی؟ علامت سوال سوال",
+            "تمام شد نقطه چه خبر", "این نقطه ضعف منه",
         )) {
             val once = PersianTextCleaner.clean(raw)
             assertEquals(once, PersianTextCleaner.clean(once))

@@ -161,11 +161,13 @@ object AppUpdater {
             conn.inputStream.use { input ->
                 FileOutputStream(part).use { out ->
                     val buf = ByteArray(64 * 1024)
+                    val cap = remote.apkSize ?: (100L * 1024 * 1024)
                     while (true) {
                         val n = input.read(buf)
                         if (n <= 0) break
-                        out.write(buf, 0, n)
                         done += n
+                        check(done <= cap) { "download exceeds expected size" }
+                        out.write(buf, 0, n)
                         val percent = if (total > 0) ((done * 100) / total).toInt() else -1
                         if (percent != lastPercent) {
                             lastPercent = percent
@@ -183,8 +185,10 @@ object AppUpdater {
             part.delete()
             error("size mismatch: got=$got expected=${remote.apkSize}")
         }
+        // 0.3.8 audit: CI always publishes sha256; no hash, no install.
+        check(remote.sha256 != null) { "sha256 not published" }
         when (FileChecksum.verify(part, remote.sha256)) {
-            FileChecksum.Result.OK, FileChecksum.Result.UNKNOWN -> Unit
+            FileChecksum.Result.OK -> Unit
             else -> {
                 part.delete()
                 error("sha256 mismatch")

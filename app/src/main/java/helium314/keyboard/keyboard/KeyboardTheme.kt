@@ -118,11 +118,9 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             val prefs = context.prefs()
             val style = prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE)
             val borders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
-            val matchingId = when (style) {
-                STYLE_HOLO -> THEME_ID_HOLO_BASE
-                STYLE_ROUNDED -> if (borders) THEME_ID_ROUNDED_BASE_BORDER else THEME_ID_ROUNDED_BASE
-                else -> if (borders) THEME_ID_LXX_BASE_BORDER else THEME_ID_LXX_BASE
-            }
+            // 0.3.8 audit: SedaType design is always Samsung-like
+            // rounded; a stored stock style must not undo it.
+            val matchingId = THEME_ID_ROUNDED_BASE_BORDER
             return KEYBOARD_THEMES.firstOrNull { it.themeId == matchingId } ?: KEYBOARD_THEMES[DEFAULT_THEME_ID]
         }
 
@@ -141,10 +139,10 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             val themeName = SettingsActivity.forceTheme ?: when (sedaMode) {
                 ir.tipstopnetwork.sedatype.ime.ThemeMode.DARK -> THEME_DARK
                 ir.tipstopnetwork.sedatype.ime.ThemeMode.LIGHT -> THEME_LIGHT
-                ir.tipstopnetwork.sedatype.ime.ThemeMode.SYSTEM -> if (isNight)
-                    prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT)
-                else
-                    prefs.getString(Settings.PREF_THEME_COLORS, Defaults.PREF_THEME_COLORS)
+                // SYSTEM follows day/night with BRAND colors only,
+                // never a stored stock/dynamic color set.
+                ir.tipstopnetwork.sedatype.ime.ThemeMode.SYSTEM ->
+                    if (isNight) THEME_DARK else THEME_LIGHT
             } ?: if (isNight)
                 prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT)
             else

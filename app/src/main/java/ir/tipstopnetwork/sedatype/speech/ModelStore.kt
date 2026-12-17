@@ -81,7 +81,7 @@ object ModelStore {
     fun isDownloaded(context: Context): Boolean {
         val m = modelFile(context)
         val v = vadFile(context)
-        return m.exists() && m.length() > 1_000_000L &&
+        return m.exists() && m.length() > 20_000_000L &&
             v.exists() && v.length() > 500_000L
     }
 

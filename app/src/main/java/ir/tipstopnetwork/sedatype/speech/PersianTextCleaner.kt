@@ -132,52 +132,67 @@ object PersianTextCleaner {
                     stats.zwnj++
                     i++ // consumed the next token too
                 }
-                // Residue of a spoken command the engine half-applied
-                // (0.3.5 device test: «حالت چطوره؟ سوال» — the mark
-                // arrived but the command word stayed). A trailing
-                // command word whose mark already sits on the
-                // previous token is dropped, never duplicated.
-                // «سوال» as an ordinary mid-sentence word («یه سوال
-                // دارم») is untouched: it is not last / no mark before.
-                i == cores.lastIndex && outCores.isNotEmpty() &&
-                    residueMark(core) != null &&
-                    outPuncts.last().contains(residueMark(core)!!) -> {
-                    stats.spokenPunct++
-                }
-                // «؟ علامت سوال» / «! علامت تعجب»: whole two-token
-                // command left after its own mark -> drop both.
+                // «علامت سوال/سؤال/تعجب» two-token command, end or
+                // mid-sentence (0.3.8 device: «…چیکار می‌کنی؟ علامت
+                // سوال سوال» — mark already present, whole command
+                // plus its repetition stayed). Ordinary use is
+                // guarded by what follows («علامت سوال روی تابلو»).
                 core == "علامت" && punct.isEmpty() &&
-                    i + 1 == cores.lastIndex &&
-                    residueMark(cores[i + 1]) != null &&
+                    i + 1 < cores.size &&
+                    twoTokenMark(cores[i + 1]) != null &&
                     outCores.isNotEmpty() &&
-                    outPuncts.last().contains(residueMark(cores[i + 1])!!) -> {
+                    !ordinaryAfterCommand(cores, i + 2) -> {
+                    val mark = twoTokenMark(cores[i + 1])!!
+                    if (outPuncts.last().isEmpty()) {
+                        outPuncts[outPuncts.lastIndex] = mark
+                    }
                     stats.spokenPunct++
-                    i++ // consumed «سوال»/«تعجب» too
+                    i++ // consumed «سوال»/«تعجب»
+                    // Drop repetitions: «علامت سوال سوال».
+                    while (i + 1 < cores.size &&
+                        residueMark(cores[i + 1]) == mark
+                    ) i++
                 }
-                // Spoken punctuation command (branch 3): converts
-                // only at the end of the final or when the command
-                // token carries its own mark; a bare mid-sentence
-                // «نقطه»/«ویرگول» is an ordinary word, untouched.
+                // Residue of a spoken command the engine half-applied:
+                // mark already on the previous token, command word
+                // left behind — end OR mid-sentence before a new
+                // sentence (0.3.8: «می‌کنم. نقطه چه خبر؟»). Ordinary
+                // collocations after it («نقطه ضعف», «سوال دارم»)
+                // keep the word.
+                residueMark(core) != null &&
+                    outCores.isNotEmpty() &&
+                    outPuncts.last().contains(residueMark(core)!!) &&
+                    !ordinaryAfterCommand(cores, i + 1) &&
+                    !(core == "نقطه" && nextIn(cores, i + 1, NOGHTE_NOUNS)) -> {
+                    stats.spokenPunct++
+                    // Drop repetitions: «؟ سوال سوال», «. نقطه نقطه».
+                    while (i + 1 < cores.size &&
+                        cores[i + 1] == core
+                    ) i++
+                }
+                // Spoken punctuation command (branch 3): converts at
+                // the end, carrying its own mark, or mid-sentence
+                // when a new sentence clearly follows («تمام شد
+                // نقطه چه خبر», «سلام ویرگول خداحافظ»). Ordinary
+                // «نقطه ضعف/نظر/شروع» and «ویرگول نشانه» stay words.
                 spokenMark(core, punct, i == cores.lastIndex) != null &&
                     outCores.isNotEmpty() && outPuncts.last().isEmpty() -> {
                     val mark = spokenMark(core, punct, i == cores.lastIndex)!!
-                    val last = outCores.lastIndex
-                    outPuncts[last] = mark
+                    outPuncts[outPuncts.lastIndex] = mark
                     stats.spokenPunct++
+                    while (i + 1 < cores.size &&
+                        cores[i + 1] == core
+                    ) i++
                 }
-                // «علامت سؤال» / «علامت تعجب» two-token commands,
-                // same conservative positions as above.
-                core == "علامت" && punct.isEmpty() &&
-                    i + 1 < cores.size &&
-                    spokenMark("علامت " + cores[i + 1], puncts[i + 1],
-                        i + 1 == cores.lastIndex) != null &&
-                    outCores.isNotEmpty() && outPuncts.last().isEmpty() -> {
-                    val mark = spokenMark("علامت " + cores[i + 1],
-                        puncts[i + 1], i + 1 == cores.lastIndex)!!
-                    val last = outCores.lastIndex
-                    outPuncts[last] = mark
+                core in setOf("نقطه", "ویرگول") && punct.isEmpty() &&
+                    outCores.isNotEmpty() && outPuncts.last().isEmpty() &&
+                    midSentenceCommand(core, cores, i + 1) -> {
+                    outPuncts[outPuncts.lastIndex] =
+                        if (core == "نقطه") "." else "،"
                     stats.spokenPunct++
-                    i++ // consumed «سؤال»/«تعجب» too
+                    while (i + 1 < cores.size &&
+                        cores[i + 1] == core
+                    ) i++
                 }
                 // Suffix (ها، تر، است…) → join backward with ZWNJ.
                 core in SUFFIXES && outCores.isNotEmpty() &&
@@ -255,6 +270,57 @@ object PersianTextCleaner {
     @Volatile var lastPunctStats: PunctStats = PunctStats()
         private set
 
+    /** Nouns that make «نقطه» an ordinary word («نقطه ضعف»). */
+    private val NOGHTE_NOUNS = setOf(
+        "ضعف", "نظر", "شروع", "پایان", "عطف", "جوش", "انجماد", "ذوب",
+        "مقابل", "اوج", "مرکزی", "اتصال", "برخورد", "ثقل", "قوت"
+    )
+
+    /** Words that clearly start a fresh sentence after a command. */
+    private val SENTENCE_STARTERS = setOf(
+        "چه", "چرا", "چطور", "چطوری", "چیکار", "کی", "کجا", "کدوم",
+        "اما", "ولی", "بعد", "حالا", "خب", "سلام", "من", "تو", "او",
+        "ما", "شما", "آنها", "این", "آن", "اگه", "اگر", "وقتی", "چون"
+    )
+
+    private fun nextIn(cores: List<String>, idx: Int, set: Set<String>): Boolean =
+        idx < cores.size && cores[idx] in set
+
+    /**
+     * What follows makes the command phrase ordinary language, not a
+     * dictation command: «علامت سوال روی تابلو», «سوال دارم/بعدی»,
+     * «نقطه را بگذار».
+     */
+    private fun ordinaryAfterCommand(cores: List<String>, idx: Int): Boolean =
+        nextIn(cores, idx, setOf(
+            "روی", "را", "رو", "ها", "های", "دارم", "داری", "دارد",
+            "بعدی", "سخته", "مهمه", "بود", "است", "نشانه"
+        ))
+
+    /** «سوال»/«سؤال» -> «؟», «تعجب» -> «!» for «علامت …». */
+    private fun twoTokenMark(core: String): String? = when (core) {
+        "سوال", "سؤال" -> "؟"
+        "تعجب" -> "!"
+        else -> null
+    }
+
+    /** Bare «نقطه»/«ویرگول» mid-sentence is a command only when a
+     *  fresh sentence clearly follows and no ordinary collocation. */
+    private fun midSentenceCommand(
+        core: String, cores: List<String>, next: Int
+    ): Boolean {
+        var next = next
+        while (next < cores.size && cores[next] == core) next++
+        if (next >= cores.size) return true // «نقطه نقطه» at the end
+        if (ordinaryAfterCommand(cores, next)) return false
+        return when (core) {
+            "نقطه" -> cores[next] !in NOGHTE_NOUNS &&
+                cores[next] in SENTENCE_STARTERS
+            "ویرگول" -> cores[next] !in setOf("نشانه", "یک")
+            else -> false
+        }
+    }
+
     /** Mark a trailing command word would duplicate, or null. */
     private fun residueMark(core: String): String? = when (core) {
         "نقطه" -> "."
@@ -329,7 +395,13 @@ object PersianTextCleaner {
         val run = s.substring(cut)
         if (core.isEmpty()) return s // lone punctuation: leave it
 
-        val tokens = core.split(' ').filter { it.isNotEmpty() }
+        // Only the LAST sentence decides the end mark (0.3.8 audit:
+        // «چرا رفتی؟ تمام شد.» must not become «…تمام شد؟» just
+        // because an earlier sentence was a question).
+        val lastSegment = core.substringAfterLast('.')
+            .substringAfterLast('؟').substringAfterLast('!')
+            .substringAfterLast('?')
+        val tokens = lastSegment.split(' ').filter { it.isNotEmpty() }
             .map { it.trimEnd { c -> c in "،.؟!؛:" } }
         val first = tokens.firstOrNull().orEmpty()
         val hasQ = '؟' in run || '?' in run

@@ -575,6 +575,22 @@ class TinyAsrSpeechEngine(context: Context) : SegmentRestartable {
                         peak < if (quietVoice.active) 220 else 650
                     val silenceBudgetMs = if (quietVoice.active) 2500L else 1200L
                     if (quiet && pushedSilenceMs >= silenceBudgetMs) {
+                        // 0.3.8 audit: check the silence-stop BEFORE
+                        // skipping, else deep silence never reaches
+                        // the 5 s / 15 s stop below and the mic can
+                        // stay open until the 5-minute cap.
+                        val quietForMs =
+                            android.os.SystemClock.elapsedRealtime() - lastSpeechAtMs
+                        if ((speechSeen && quietForMs >= SILENCE_STOP_MS) ||
+                            (!speechSeen && quietForMs >= NO_SPEECH_STOP_MS)
+                        ) {
+                            stopReason = DictationStopReason.SILENCE
+                            ErrLog.log(
+                                appContext, "stream",
+                                "silence-stop speechSeen=$speechSeen quietMs=$quietForMs"
+                            )
+                            break
+                        }
                         // Deep silence: drain the recorder, skip the decode.
                         skippedSilenceMs += read * 1000L / sampleRate
                         continue
@@ -657,8 +673,17 @@ class TinyAsrSpeechEngine(context: Context) : SegmentRestartable {
                     quietVoice.logFragment() + " langLock=fa"
             )
 
-            val finalText = committed.toString().trim()
-                .ifEmpty { lastPartial.trim() }
+            // 0.3.8 audit: keep the uncommitted tail when the last
+            // partial extends the committed prefix (coalescing can
+            // leave it undisplayed, so keep-displayed cannot save it).
+            val committedText = committed.toString().trim()
+            val partialText = lastPartial.trim()
+            val finalText = when {
+                committedText.isEmpty() -> partialText
+                partialText.length > committedText.length &&
+                    partialText.startsWith(committedText) -> partialText
+                else -> committedText
+            }
             state = SpeechEngine.State.READY
             listener?.onStateChanged(state)
             when {
@@ -939,6 +964,10 @@ class DictationEngine(context: Context) : SpeechEngine {
 
     @Volatile private var session: DictationSession? = null
     @Volatile private var sessionGen = 0
+    // 0.3.8 audit: a busy-queued start must still deliver a
+    // terminal event when stopped, else the panel wedges forever.
+    @Volatile private var pendingStart:
+        Pair<SpeechEngine.Listener, Long>? = null
 
     override val state: SpeechEngine.State
         get() = offlineField?.state ?: SpeechEngine.State.READY
@@ -991,8 +1020,10 @@ class DictationEngine(context: Context) : SpeechEngine {
                 appContext, "engine",
                 "busy-wait: guard heldMs=${EngineSessionGuard.heldMs()} — queueing start"
             )
+            pendingStart = listener to sessionId
             fun poll() {
                 if (gen != sessionGen) return // superseded/stopped
+                pendingStart = null
                 val waited = android.os.SystemClock.elapsedRealtime() - waitStart
                 if (!EngineSessionGuard.isBusy() || waited >= BUSY_WAIT_MAX_MS) {
                     ErrLog.log(appContext, "engine", "busy-retry waitedMs=$waited")
@@ -1076,8 +1107,15 @@ class DictationEngine(context: Context) : SpeechEngine {
     }
 
     override fun stopListening(reason: DictationStopReason) {
-        // A stop also cancels any busy-queued start.
+        // A stop also cancels any busy-queued start — and delivers
+        // its terminal error so the panel never wedges (0.3.8).
         sessionGen++
+        pendingStart?.let { (listener, sessionId) ->
+            pendingStart = null
+            val contract = DictationSession(sessionId)
+            contract.start()
+            contract.onError("", reason)?.let { listener.onEvent(it) }
+        }
         offlineField?.stopListening(reason)
     }
 

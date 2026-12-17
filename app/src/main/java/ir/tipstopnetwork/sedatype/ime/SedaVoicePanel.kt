@@ -443,7 +443,7 @@ object SedaVoicePanel {
 
     /** Password / banking-PIN fields never accept dictation. */
     private fun isSensitiveField(ime: LatinIME): Boolean {
-        val inputType = ime.currentInputEditorInfo?.inputType ?: return false
+        val inputType = ime.currentInputEditorInfo?.inputType ?: return true // fail-closed
         return SensitiveField.isSensitive(inputType)
     }
 
@@ -588,10 +588,15 @@ object SedaVoicePanel {
                     cleanComposingForManualTyping(ime, "error-${event.reason}")
                     resetMic()
                     // Empty app-switch close is silent; real errors speak.
+                    // 0.3.8 audit: panel already closed above, so the
+                    // status view is null — use a toast the user sees.
                     if (event.reason != DictationStopReason.APP_SWITCH &&
-                        event.reason != DictationStopReason.CANCEL
+                        event.reason != DictationStopReason.CANCEL &&
+                        event.message.isNotEmpty()
                     ) {
-                        statusView?.text = event.message
+                        android.widget.Toast.makeText(
+                            ime, event.message, android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     }
                     ErrLog.log(ime, "ime", "voice error reason=${event.reason}: ${event.message}")
                 }
@@ -682,7 +687,7 @@ object SedaVoicePanel {
         val after = runCatching {
             ic.getTextAfterCursor(maxOf(plan.oldText.length, plan.newText.length), 0)?.toString()
         }.getOrNull()
-        val sameField = sessionFieldKey == null || sessionFieldKey == fieldKey(ime)
+        val sameField = sessionFieldKey == fieldKey(ime)
         val action = DeliveryGuard.decide(
             kind = plan.kind,
             oldText = plan.oldText,

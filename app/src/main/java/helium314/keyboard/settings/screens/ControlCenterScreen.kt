@@ -167,7 +167,11 @@ fun ControlCenterScreen(
         val remote = updateRemote ?: return
         if (updateDownloading) return
         val ready = updateFile
-        if (ready != null && ready.exists()) {
+        // 0.3.8 audit: never install a stale cached APK under a
+        // newer version's name; it must match this remote exactly.
+        if (ready != null && ready.exists() &&
+            ready.name == "SedaType-${remote.versionName}.apk" &&
+            (remote.apkSize == null || ready.length() == remote.apkSize)) {
             updateInstallNote = when (AppUpdater.install(ctx, ready)) {
                 AppUpdater.InstallResult.OPENED -> R.string.sedatype_update_installer_opened
                 AppUpdater.InstallResult.NEED_PERMISSION -> R.string.sedatype_update_need_permission
