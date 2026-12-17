@@ -57,13 +57,13 @@ class DeleteStepsTest {
         assertEquals(DeleteSteps.CHAR_REPEAT_STEPS, chars)
         // First word step only after the char stage, then every
         // step at least WORD_INTERVAL_MS after the previous one:
-        // in ~4.2 s of holding, at most ~11 words, one at a time.
+        // in ~4.2 s of holding: word steps at ticks 9,13,…,57.
         assertEquals(500L + 9 * 70L, wordTimes.first())
         for ((a, b) in wordTimes.zipWithNext()) {
             assertEquals(true, b - a >= DeleteSteps.WORD_INTERVAL_MS)
             assertEquals(true, b - a < DeleteSteps.WORD_INTERVAL_MS + 70)
         }
-        assertEquals(true, wordTimes.size in 9..12)
+        assertEquals(13, wordTimes.size)
     }
 
     @Test
